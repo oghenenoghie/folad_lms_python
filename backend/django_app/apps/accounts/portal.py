@@ -14,6 +14,8 @@ record and is neither a superuser nor linked to a Staff record.
 """
 from rest_framework.exceptions import PermissionDenied
 
+from .default_roles import FAMILY_ROLES
+
 _READ = frozenset({"GET", "HEAD", "OPTIONS"})
 
 # Reference data a family account may read; none of it is per-student.
@@ -61,10 +63,15 @@ def is_portal_user(user) -> bool:
         return False
     if getattr(user, "staff_profile", None) is not None:
         return False
-    return (
+    if (
         getattr(user, "student_profile", None) is not None
         or getattr(user, "guardian_profile", None) is not None
-    )
+    ):
+        return True
+    # A login holding only family roles but no linked record (unlinked, or
+    # set up by hand) must still not see the whole school.
+    held = set(user.user_roles.values_list("role__name", flat=True))
+    return bool(held) and held <= FAMILY_ROLES
 
 
 def check_route(user, url_name: str | None, method: str) -> None:
@@ -85,11 +92,14 @@ def own_student_ids(user) -> list[int]:
     student = getattr(user, "student_profile", None)
     if student is not None:
         return [student.pk]
+    guardian = getattr(user, "guardian_profile", None)
+    if guardian is None:
+        return []
     from apps.parents.models import GuardianStudent
 
     return list(
         GuardianStudent.objects.filter(
-            guardian=user.guardian_profile, deleted_at__isnull=True
+            guardian=guardian, deleted_at__isnull=True
         ).values_list("student_id", flat=True)
     )
 
