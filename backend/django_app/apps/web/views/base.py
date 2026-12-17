@@ -19,6 +19,8 @@ from django.urls import reverse_lazy
 from django.views import View
 from django.views.generic.edit import FormMixin
 
+from apps.accounts.portal import is_portal_user
+
 FORM_PARTIAL = "web/_generic_form.html"
 
 
@@ -42,6 +44,9 @@ class WebPermissionMixin(LoginRequiredMixin):
     permission_code = ""
 
     def dispatch(self, request, *args, **kwargs):
+        # These pages manage the whole school; family accounts use the API.
+        if is_portal_user(request.user):
+            raise PermissionDenied
         if (
             request.user.is_authenticated
             and self.permission_code

@@ -12,6 +12,7 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
+from apps.accounts.portal import scope_queryset
 from apps.accounts.permissions import require_permission
 from apps.core.generics import (
     TenantListAPIView,
@@ -323,8 +324,8 @@ class ReportCardPdfView(APIView):
         return [IsAuthenticated(), require_permission("report_cards.view")()]
 
     def get(self, request, public_id):
-        qs = visible_report_cards_for(request.user, ReportCard.objects)
-        report_card = generics.get_object_or_404(qs, public_id=public_id)
+        qs = visible_report_cards_for(request.user, ReportCard.objects.filter(deleted_at__isnull=True))
+        report_card = generics.get_object_or_404(scope_queryset(request.user, qs), public_id=public_id)
         if report_card.pdf_status != "ready" or not report_card.pdf_file_url:
             return error_envelope(
                 f"PDF not ready (status: {report_card.pdf_status})", status=409

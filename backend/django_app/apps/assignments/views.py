@@ -9,6 +9,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.accounts.portal import require_own_student, scope_queryset
 from apps.accounts.permissions import require_permission
 from apps.core.generics import TenantListCreateAPIView, TenantRetrieveAPIView, TenantRetrieveUpdateDestroyAPIView
 from apps.core.responses import envelope, error_envelope
@@ -100,6 +101,7 @@ class AssignmentSubmissionListCreateView(TenantListCreateAPIView):
         data = dict(serializer.validated_data)
         assignment = data.pop("assignment")
         student = data.pop("student")
+        require_own_student(self.request.user, student)
         serializer.instance = submission_service.submit_text(
             assignment=assignment, student=student, actor=self.request.user,
             text_content=data.get("text_content", ""),
@@ -129,6 +131,8 @@ class AssignmentSubmissionUploadView(APIView):
         except (Assignment.DoesNotExist, Student.DoesNotExist, ValueError, TypeError):
             return error_envelope("assignment or student not found", status=404)
 
+        require_own_student(request.user, student)
+
         file_obj = request.FILES.get("file")
         if file_obj is None:
             return error_envelope("a file is required", status=400)
@@ -150,7 +154,8 @@ class AssignmentSubmissionDownloadView(APIView):
 
     def get(self, request, public_id):
         try:
-            submission = AssignmentSubmission.objects.filter(deleted_at__isnull=True).get(public_id=public_id)
+            submissions = AssignmentSubmission.objects.filter(deleted_at__isnull=True)
+            submission = scope_queryset(request.user, submissions).get(public_id=public_id)
         except AssignmentSubmission.DoesNotExist:
             return error_envelope("submission not found", status=404)
         url = submission_service.get_download_url(submission)
