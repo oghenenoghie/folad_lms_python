@@ -443,7 +443,11 @@ you point production at Neon: create two organizations, two users, and
 confirm cross-tenant reads are actually blocked (§9 above), not just that
 the app boots.
 
-## 19. Dedicated Celery import worker (separate Railway service)
+## 19. Dedicated Celery worker (separate Railway service)
+
+This one worker consumes all queues (`imports`, `reports`, `default`,
+`email_notify`). Also run `railway.beat.toml` as a single-replica service:
+it schedules the import dispatch and the daily fee reminders.
 
 The current Railway configuration deploys **Django web only**. Do not change
 its start command to run Celery alongside Gunicorn: web and worker processes
