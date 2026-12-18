@@ -12,7 +12,7 @@ ledger rows itself.
 | Chart of accounts, role mappings, periods, posting, reversal, trial balance, account ledger | Built, covered by tests (Postgres) |
 | DB guarantees: append-only, balanced journals, same-tenant lines, RLS | Built; each trigger mutation-tested (removing it fails a test) |
 | REST API (`/api/v1/accounting/...`) | Built, RBAC + tenant isolation tested |
-| Fee/payment posting builders (`domain/school_postings.py`) | Written and unit-tested, **not wired to anything**: no fee, student or invoice models exist yet (M8) |
+| Fee/payment posting builders (`domain/school_postings.py`) | Written and unit-tested, **not wired to anything**: `apps/finance` (invoices, payments, refunds) exists on main but still writes its own simple `finance_ledger_entry`, not this ledger |
 | Default chart of accounts | **Unreviewed by an accountant** (API flags `pending_accountant_review`) |
 | VAT / WHT accounts | **Not seeded**: tax treatment of school fees is unverified |
 | Maker-checker manual journals, balance sheet, income statement, year-end close, bank reconciliation | **Not built** |
@@ -63,9 +63,11 @@ ledger rows itself.
 
 Errors: rule violation 400; closed period or duplicate posting 409; unknown id 404.
 
-## For M8
+## Wiring finance to this ledger (not done)
 
-Use the builders in `domain/school_postings.py` (`build_fee_invoice_postings`,
+`apps/finance` currently keeps a separate, simpler ledger (string account, `ref_type`/`ref_id`). Until its services post through `posting_service`, there are two ledgers and only this one has period locks, role mappings and a trial balance. Migrating finance is a separate, deliberate change.
+
+The builders to use are in `domain/school_postings.py` (`build_fee_invoice_postings`,
 `build_fee_payment_postings`, discount, bad-debt write-off, credit application,
 gateway settlement) with `posting_service.post_journal`, setting `source_type`,
 `source_id` (the invoice/payment id) and `source_event`. Refunds use
