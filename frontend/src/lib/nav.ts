@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  BookOpen,
   Briefcase,
   ClipboardList,
   FileQuestion,
@@ -48,6 +49,10 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "CBT exams", icon: ClipboardList, href: "/cbt/exams", enabled: true },
       { label: "Question bank", icon: FileQuestion, href: "/cbt/questions", enabled: true },
     ],
+  },
+  {
+    heading: "Finance",
+    items: [{ label: "Accounting", icon: BookOpen, href: "/accounting", enabled: true }],
   },
   {
     heading: "Administration",

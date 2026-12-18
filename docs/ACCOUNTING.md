@@ -110,3 +110,12 @@ Known limits of the cutover:
 Seeded in accounting migrations `0003` and `0007` (`journals.draft`, `journals.approve`); no role is granted them by default. Finance
 users who need the trial balance or journals need `accounting_reports.view` and
 `journals.view` assigned explicitly.
+
+## Frontend (`frontend/src/app/(app)/accounting`)
+
+Separate Next.js app, talking to this API only through the server-side BFF. Screens: journals (list, detail, reverse, new manual journal with a live balance check), approvals (approve / reject drafts), chart of accounts, reports (trial balance, income statement, balance sheet) and periods (generate, close, reopen, year-end close).
+
+- Amounts are held as integer minor units and parsed from the typed decimal string, never through floats.
+- The screens do not know the user's permissions: a user without a permission sees "You don't have access" (API 403), and the API stays the only enforcement point.
+- Not built: fee invoice and payment screens, account create/edit, posting-role mapping screen, account ledger drill-down, school/department filters and dimensions on journal lines, export/print.
+- Checked locally in a browser against a seeded backend: manual journal post and reversal, draft approval by a second user (and refusal for a user without the permission), the three statements balancing, axe (WCAG 2.2 AA) with 0 violations, Lighthouse accessibility 100. Not checked: period close/reopen and year-end close through the UI.

@@ -34,7 +34,7 @@ export function AppShell({
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-h-screen w-full flex-col lg:pl-64">
+      <div className="flex min-h-screen w-full min-w-0 flex-col lg:pl-64">
         <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur">
           <Button
             type="button"
