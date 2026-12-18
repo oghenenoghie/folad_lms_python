@@ -171,3 +171,7 @@ class JournalDraftSerializer(serializers.ModelSerializer):
 
 class RejectDraftSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=500)
+
+
+class CloseFiscalYearSerializer(serializers.Serializer):
+    fiscal_year = serializers.IntegerField(min_value=1990, max_value=2200)

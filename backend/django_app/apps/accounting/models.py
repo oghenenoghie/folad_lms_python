@@ -137,6 +137,7 @@ class JournalSource(models.TextChoices):
     FEE_PAYMENT = "fee_payment", "Fee payment"
     FEE_REFUND = "fee_refund", "Fee refund"
     FEE_DISCOUNT = "fee_discount", "Discount or scholarship"
+    YEAR_END_CLOSE = "year_end_close", "Year-end close"
     CREDIT_APPLICATION = "credit_application", "Student credit applied"
     BAD_DEBT_WRITEOFF = "bad_debt_writeoff", "Bad debt write-off"
     GATEWAY_SETTLEMENT = "gateway_settlement", "Payment gateway settlement"

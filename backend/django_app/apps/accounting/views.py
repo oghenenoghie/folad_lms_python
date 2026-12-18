@@ -20,6 +20,7 @@ from .serializers import (
     ChartAccountCreateSerializer,
     ChartAccountSerializer,
     ChartAccountUpdateSerializer,
+    CloseFiscalYearSerializer,
     GeneratePeriodsSerializer,
     JournalDetailSerializer,
     JournalDraftSerializer,
@@ -38,6 +39,7 @@ from .services import (
     period_service,
     posting_service,
     report_service,
+    year_end_service,
 )
 from .services.errors import AccountingError, DuplicatePostingError, PeriodLockedError
 
@@ -601,3 +603,21 @@ class JournalDraftRejectView(APIView):
         except AccountingError as exc:
             return _failure(exc)
         return envelope(JournalDraftSerializer(draft).data, message="draft rejected")
+
+
+class FiscalYearCloseView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("accounting_periods.manage")]
+
+    def post(self, request):
+        serializer = CloseFiscalYearSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            journal = year_end_service.close_fiscal_year(
+                organization=request.user.organization,
+                fiscal_year=serializer.validated_data["fiscal_year"],
+                actor=request.user,
+            )
+        except AccountingError as exc:
+            return _failure(exc)
+        detail = _journal_queryset().prefetch_related("lines__account").get(pk=journal.pk)
+        return envelope(JournalDetailSerializer(detail).data, message="fiscal year closed", status=201)
