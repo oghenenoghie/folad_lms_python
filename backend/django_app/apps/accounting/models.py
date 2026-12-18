@@ -128,13 +128,14 @@ class PostingAccountMapping(BaseModel):
 
 
 class JournalSource(models.TextChoices):
-    """What business event produced a journal. Declared up front so wiring a
-    new posting site later never needs a migration."""
+    """What business event produced a journal. Declared up front; adding a
+    value later still needs a state-only choices migration."""
 
     MANUAL = "manual", "Manual journal"
     OPENING_BALANCE = "opening_balance", "Opening balance"
     FEE_INVOICE = "fee_invoice", "Fee invoice"
     FEE_PAYMENT = "fee_payment", "Fee payment"
+    FEE_REFUND = "fee_refund", "Fee refund"
     FEE_DISCOUNT = "fee_discount", "Discount or scholarship"
     CREDIT_APPLICATION = "credit_application", "Student credit applied"
     BAD_DEBT_WRITEOFF = "bad_debt_writeoff", "Bad debt write-off"

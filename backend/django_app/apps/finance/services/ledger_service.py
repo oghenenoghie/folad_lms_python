@@ -1,44 +1,146 @@
-"""Double-entry posting helper (§18 exit criterion: append-only ledger).
-Every call writes exactly two balanced LedgerEntry rows — one debit, one
-credit, same amount — inside the caller's existing transaction; nothing
-here opens its own atomic() block, since a ledger post is never meaningful
-on its own, only as part of the invoice/payment/refund write that causes it.
+"""Posts finance events to the accounting ledger (apps.accounting).
+
+Finance no longer writes its own ledger rows: every invoice, payment and
+refund becomes one balanced journal through accounting's posting_service, so
+period locks, role-to-account mappings, the trial balance and the database
+append-only/balance guards all apply. Posting happens inside the caller's
+transaction; nothing here opens its own atomic() block, because a ledger post
+is never meaningful without the invoice/payment/refund write that causes it.
+
+The old `finance_ledger_entry` table and `/ledger-entries` endpoint are kept
+as read-only history of what was posted before this cutover; nothing writes
+to them any more. Invoices issued before the cutover have no journal in the
+new ledger, so payments or refunds against them post only their own side.
 """
-from apps.finance.models import LedgerEntry
+from django.utils import timezone
 
-ACCOUNT_ACCOUNTS_RECEIVABLE = "accounts_receivable"
-ACCOUNT_REVENUE = "revenue"
-ACCOUNT_CASH = "cash"
+from apps.accounting.domain.posting_rules import PostingLine
+from apps.accounting.domain.school_postings import (
+    FeeInvoiceItem,
+    build_fee_invoice_postings,
+    build_fee_payment_postings,
+    build_fee_refund_postings,
+)
+from apps.accounting.models import ChartAccount, JournalEntry, JournalSource
+from apps.accounting.services import chart_service, mapping_service, posting_service
+from apps.accounting.services.errors import AccountingError
+
+from .exceptions import LedgerPostingError
+
+ROLE_RECEIVABLE = "FEES_RECEIVABLE"
+ROLE_REVENUE = "TUITION_REVENUE"
+ROLE_CASH = "CASH_ON_HAND"
+ROLE_BANK = "BANK_DEFAULT"
+ROLE_CREDITS = "STUDENT_CREDITS"
+
+EVENT_INVOICE_ISSUED = "invoice.issued"
+EVENT_INVOICE_CANCELLED = "invoice.cancelled"
+EVENT_PAYMENT_RECORDED = "payment.recorded"
+EVENT_REFUND_COMPLETED = "refund.completed"
 
 
-def post_double_entry(
-    *, organization, school, currency_code, debit_account: str, credit_account: str,
-    amount_minor: int, ref_type: str, ref_id: int, description: str, actor,
-) -> tuple[LedgerEntry, LedgerEntry]:
-    debit = LedgerEntry.objects.create(
-        organization=organization,
-        school=school,
-        account=debit_account,
-        debit_minor=amount_minor,
-        credit_minor=0,
-        currency_code=currency_code,
-        ref_type=ref_type,
-        ref_id=ref_id,
-        description=description,
-        created_by=actor,
-        updated_by=actor,
+def _code(organization, role: str) -> str:
+    return mapping_service.resolve_role_account(organization=organization, role=role).code
+
+
+def _ensure_books(organization, actor) -> None:
+    """A school's first finance posting sets up its chart of accounts. The
+    seed is idempotent and only adds what is missing, so this is a cheap
+    existence check once the chart is there."""
+    if not ChartAccount.all_tenants.filter(organization=organization).exists():
+        chart_service.seed_default_chart(organization=organization, actor=actor)
+
+
+def _cash_role(method: str) -> str:
+    return ROLE_CASH if method == "cash" else ROLE_BANK
+
+
+def _post(*, organization, actor, entry_date, source_type, source_id, source_event, description, lines):
+    try:
+        return posting_service.post_journal(
+            organization=organization,
+            entry_date=entry_date,
+            source_type=source_type,
+            source_id=source_id,
+            source_event=source_event,
+            description=description,
+            lines=lines,
+            actor=actor,
+        )
+    except AccountingError as exc:
+        raise LedgerPostingError(str(exc)) from exc
+
+
+def post_invoice_issued(*, invoice, actor) -> JournalEntry:
+    _ensure_books(invoice.organization, actor)
+    lines = build_fee_invoice_postings(
+        receivable_account=_code(invoice.organization, ROLE_RECEIVABLE),
+        items=[FeeInvoiceItem(_code(invoice.organization, ROLE_REVENUE), invoice.total_minor)],
+        school_id=invoice.school_id,
+        description=f"Invoice {invoice.invoice_number} issued",
     )
-    credit = LedgerEntry.objects.create(
-        organization=organization,
-        school=school,
-        account=credit_account,
-        debit_minor=0,
-        credit_minor=amount_minor,
-        currency_code=currency_code,
-        ref_type=ref_type,
-        ref_id=ref_id,
-        description=description,
-        created_by=actor,
-        updated_by=actor,
+    return _post(
+        organization=invoice.organization, actor=actor, entry_date=timezone.localdate(),
+        source_type=JournalSource.FEE_INVOICE, source_id=invoice.public_id,
+        source_event=EVENT_INVOICE_ISSUED, description=f"Invoice {invoice.invoice_number} issued",
+        lines=lines,
     )
-    return debit, credit
+
+
+def post_invoice_cancelled(*, invoice, actor) -> JournalEntry | None:
+    """Reverses the issue journal. Returns None for an invoice issued before
+    the cutover, which has no journal in this ledger to reverse."""
+    issued = JournalEntry.all_tenants.filter(
+        organization=invoice.organization,
+        source_type=JournalSource.FEE_INVOICE,
+        source_id=invoice.public_id,
+        source_event=EVENT_INVOICE_ISSUED,
+    ).first()
+    if issued is None:
+        return None
+    try:
+        return posting_service.reverse_journal(
+            organization=invoice.organization,
+            journal=issued,
+            reversal_date=timezone.localdate(),
+            reason=f"Invoice {invoice.invoice_number} cancelled",
+            actor=actor,
+        )
+    except AccountingError as exc:
+        raise LedgerPostingError(str(exc)) from exc
+
+
+def post_payment(*, payment, invoice, actor) -> JournalEntry:
+    _ensure_books(payment.organization, actor)
+    lines = build_fee_payment_postings(
+        cash_account=_code(payment.organization, _cash_role(payment.method)),
+        receivable_account=_code(payment.organization, ROLE_RECEIVABLE),
+        student_credits_account=_code(payment.organization, ROLE_CREDITS),
+        applied_minor=payment.amount_minor,
+        school_id=payment.school_id,
+        description=f"Payment {payment.reference} against invoice {invoice.invoice_number}",
+    )
+    return _post(
+        organization=payment.organization, actor=actor, entry_date=payment.paid_at.date(),
+        source_type=JournalSource.FEE_PAYMENT, source_id=payment.public_id,
+        source_event=EVENT_PAYMENT_RECORDED,
+        description=f"Payment {payment.reference} against invoice {invoice.invoice_number}",
+        lines=lines,
+    )
+
+
+def post_refund(*, refund, payment, actor) -> JournalEntry:
+    _ensure_books(refund.organization, actor)
+    lines = build_fee_refund_postings(
+        cash_account=_code(refund.organization, _cash_role(payment.method)),
+        receivable_account=_code(refund.organization, ROLE_RECEIVABLE),
+        amount_minor=refund.amount_minor,
+        school_id=refund.school_id,
+        description=f"Refund against payment {payment.reference}",
+    )
+    return _post(
+        organization=refund.organization, actor=actor, entry_date=refund.processed_at.date(),
+        source_type=JournalSource.FEE_REFUND, source_id=refund.public_id,
+        source_event=EVENT_REFUND_COMPLETED, description=f"Refund against payment {payment.reference}",
+        lines=lines,
+    )

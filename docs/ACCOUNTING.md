@@ -12,7 +12,7 @@ ledger rows itself.
 | Chart of accounts, role mappings, periods, posting, reversal, trial balance, account ledger | Built, covered by tests (Postgres) |
 | DB guarantees: append-only, balanced journals, same-tenant lines, RLS | Built; each trigger mutation-tested (removing it fails a test) |
 | REST API (`/api/v1/accounting/...`) | Built, RBAC + tenant isolation tested |
-| Fee/payment posting builders (`domain/school_postings.py`) | Written and unit-tested, **not wired to anything**: `apps/finance` (invoices, payments, refunds) exists on main but still writes its own simple `finance_ledger_entry`, not this ledger |
+| Finance invoice, payment, refund posting | Wired and tested (see below). Discounts, scholarships, credits, gateway settlement, bad debt: builders exist, **not wired** |
 | Default chart of accounts | **Unreviewed by an accountant** (API flags `pending_accountant_review`) |
 | VAT / WHT accounts | **Not seeded**: tax treatment of school fees is unverified |
 | Maker-checker manual journals, balance sheet, income statement, year-end close, bank reconciliation | **Not built** |
@@ -63,13 +63,33 @@ ledger rows itself.
 
 Errors: rule violation 400; closed period or duplicate posting 409; unknown id 404.
 
-## Wiring finance to this ledger (not done)
+## Finance posts through this ledger
 
-`apps/finance` currently keeps a separate, simpler ledger (string account, `ref_type`/`ref_id`). Until its services post through `posting_service`, there are two ledgers and only this one has period locks, role mappings and a trial balance. Migrating finance is a separate, deliberate change.
+Since the cutover, `apps/finance` writes no ledger rows of its own. Its single
+helper `finance/services/ledger_service.py` posts one journal per event:
 
-The builders to use are in `domain/school_postings.py` (`build_fee_invoice_postings`,
-`build_fee_payment_postings`, discount, bad-debt write-off, credit application,
-gateway settlement) with `posting_service.post_journal`, setting `source_type`,
-`source_id` (the invoice/payment id) and `source_event`. Refunds use
-`reverse_journal`. Permissions for roles are seeded in migration `0003`; no role
-is granted them by default.
+| Event | Journal (source_type / source_event) |
+|---|---|
+| Invoice issued | Dr fees receivable / Cr tuition revenue (`fee_invoice` / `invoice.issued`) |
+| Invoice cancelled | `reverse_journal` of the issue journal |
+| Payment | Dr cash on hand (method `cash`) or main bank (any other method) / Cr fees receivable (`fee_payment` / `payment.recorded`) |
+| Refund | Dr fees receivable / Cr cash or bank (`fee_refund` / `refund.completed`) |
+
+`source_id` is the invoice, payment or refund `public_id`, so a retry cannot
+double-post. The school goes on every line as a dimension. A school's chart is
+seeded automatically on its first finance posting. Accounting errors (closed
+period, unmapped role) surface as `LedgerPostingError`, a `FinanceError`, so
+finance endpoints return 409 and the whole transaction rolls back.
+
+Known limits of the cutover:
+- `finance_ledger_entry` and `/ledger-entries` are kept as read-only history; nothing writes to them.
+- Nothing was backfilled. An invoice issued before the cutover has no journal here, so cancelling it posts nothing, and payments or refunds against it post only their own side (fees receivable can show a credit balance until those invoices are settled). Backfill needs an accountant to confirm opening balances.
+- All revenue goes to the tuition account. Splitting by fee category, discounts and scholarships, and student credits (overpayment is rejected by finance today) are not wired.
+- Payments post on `paid_at`, refunds on `processed_at`, issue and cancel on today's date.
+
+
+## Permissions
+
+Seeded in accounting migration `0003`; no role is granted them by default. Finance
+users who need the trial balance or journals need `accounting_reports.view` and
+`journals.view` assigned explicitly.
