@@ -2,10 +2,12 @@ from django.urls import path
 
 from .views import (
     AccountLedgerView,
+    BalanceSheetView,
     ChartAccountDetailView,
     ChartAccountListCreateView,
     ChartSeedView,
     ChartTemplateView,
+    IncomeStatementView,
     JournalDetailView,
     JournalListCreateView,
     JournalReverseView,
@@ -32,4 +34,6 @@ urlpatterns = [
     path("accounting/journals/<uuid:public_id>", JournalDetailView.as_view(), name="accounting-journal-detail"),
     path("accounting/journals/<uuid:public_id>/reverse", JournalReverseView.as_view(), name="accounting-journal-reverse"),
     path("accounting/reports/trial-balance", TrialBalanceView.as_view(), name="accounting-trial-balance"),
+    path("accounting/reports/income-statement", IncomeStatementView.as_view(), name="accounting-income-statement"),
+    path("accounting/reports/balance-sheet", BalanceSheetView.as_view(), name="accounting-balance-sheet"),
 ]

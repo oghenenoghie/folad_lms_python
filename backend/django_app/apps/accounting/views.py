@@ -428,3 +428,85 @@ class TrialBalanceView(APIView):
                 "is_balanced": report.is_balanced,
             }
         )
+
+
+def _scoped_school_id(request):
+    """(school_id, error_response). school_id is None when no filter is asked for."""
+    raw = request.query_params.get("school_id")
+    if not raw:
+        return None, None
+    school, missing = _get_or_404(School.objects, raw, "school")
+    return (school.id if school else None), missing
+
+
+def _statement_lines(lines):
+    return [
+        {
+            "account": line.account_public_id,
+            "code": line.code,
+            "account_number": line.account_number,
+            "name": line.name,
+            "category": line.category,
+            "amount_minor": line.amount_minor,
+        }
+        for line in lines
+    ]
+
+
+class IncomeStatementView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("accounting_reports.view")]
+
+    def get(self, request):
+        date_from = _query_date(request, "date_from")
+        date_to = _query_date(request, "date_to")
+        if date_from is None or date_to is None:
+            raise ValidationError({"date_from": ["date_from and date_to are both required"]})
+        if date_from > date_to:
+            raise ValidationError({"date_from": ["date_from must not be after date_to"]})
+        school_id, missing = _scoped_school_id(request)
+        if missing:
+            return missing
+        report = report_service.income_statement(
+            organization=request.user.organization, date_from=date_from, date_to=date_to, school_id=school_id
+        )
+        return envelope(
+            {
+                "date_from": report["date_from"],
+                "date_to": report["date_to"],
+                "currency_code": request.user.organization.currency_code,
+                "revenue": _statement_lines(report["revenue"]),
+                "expenses": _statement_lines(report["expenses"]),
+                "total_revenue_minor": report["total_revenue_minor"],
+                "total_expenses_minor": report["total_expenses_minor"],
+                "net_income_minor": report["net_income_minor"],
+            }
+        )
+
+
+class BalanceSheetView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("accounting_reports.view")]
+
+    def get(self, request):
+        as_of = _query_date(request, "as_of")
+        if as_of is None:
+            raise ValidationError({"as_of": ["as_of is required"]})
+        school_id, missing = _scoped_school_id(request)
+        if missing:
+            return missing
+        report = report_service.balance_sheet(
+            organization=request.user.organization, as_of=as_of, school_id=school_id
+        )
+        return envelope(
+            {
+                "as_of": report["as_of"],
+                "currency_code": request.user.organization.currency_code,
+                "assets": _statement_lines(report["assets"]),
+                "liabilities": _statement_lines(report["liabilities"]),
+                "equity": _statement_lines(report["equity"]),
+                "current_earnings_minor": report["current_earnings_minor"],
+                "total_assets_minor": report["total_assets_minor"],
+                "total_liabilities_minor": report["total_liabilities_minor"],
+                "total_equity_minor": report["total_equity_minor"],
+                "is_balanced": report["is_balanced"],
+            }
+        )

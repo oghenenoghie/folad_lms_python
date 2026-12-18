@@ -114,3 +114,112 @@ def account_ledger(
             }
         )
     return {"opening_balance_minor": opening, "closing_balance_minor": running, "entries": entries}
+
+
+# --- financial statements ------------------------------------------------------
+#
+# Presentation sign here is the natural one for each section (revenue, liability
+# and equity as positive credit balances; assets and expenses as positive debit
+# balances), unlike trial_balance's raw debit-minus-credit.
+
+_NATURAL_SIGN = {"asset": 1, "expense": 1, "liability": -1, "equity": -1, "revenue": -1}
+
+
+@dataclass(frozen=True)
+class StatementLine:
+    account_public_id: str
+    code: str
+    account_number: str
+    name: str
+    category: str
+    amount_minor: int
+
+
+def _balances(lines, types: tuple[str, ...]) -> list[StatementLine]:
+    grouped = (
+        lines.filter(account__type__in=types)
+        .values(
+            "account__public_id", "account__code", "account__account_number", "account__name",
+            "account__category", "account__type",
+        )
+        .annotate(debit=Sum("debit_minor"), credit=Sum("credit_minor"))
+    )
+    out = []
+    for g in grouped:
+        amount = ((g["debit"] or 0) - (g["credit"] or 0)) * _NATURAL_SIGN[g["account__type"]]
+        if amount != 0:
+            out.append(
+                StatementLine(
+                    account_public_id=str(g["account__public_id"]),
+                    code=g["account__code"],
+                    account_number=g["account__account_number"],
+                    name=g["account__name"],
+                    category=g["account__category"],
+                    amount_minor=amount,
+                )
+            )
+    out.sort(key=lambda r: r.account_number)
+    return out
+
+
+def _scoped_lines(organization, school_id):
+    lines = LedgerEntry.all_tenants.filter(organization=organization)
+    return lines.filter(school_id=school_id) if school_id is not None else lines
+
+
+def income_statement(
+    *, organization, date_from: date, date_to: date, school_id: int | None = None
+) -> dict:
+    """Revenue less expenses for the accounting dates date_from..date_to
+    (inclusive). Closing-entry journals are excluded, so a period that
+    includes a year-end close still shows what was earned, not zero."""
+    if date_from > date_to:
+        raise ValueError("date_from must not be after date_to")
+    lines = (
+        _scoped_lines(organization, school_id)
+        .filter(journal__entry_date__gte=date_from, journal__entry_date__lte=date_to)
+        .exclude(journal__source_type="year_end_close")
+    )
+    revenue = _balances(lines, ("revenue",))
+    expenses = _balances(lines, ("expense",))
+    total_revenue = sum(r.amount_minor for r in revenue)
+    total_expenses = sum(r.amount_minor for r in expenses)
+    return {
+        "date_from": date_from,
+        "date_to": date_to,
+        "revenue": revenue,
+        "expenses": expenses,
+        "total_revenue_minor": total_revenue,
+        "total_expenses_minor": total_expenses,
+        "net_income_minor": total_revenue - total_expenses,
+    }
+
+
+def balance_sheet(*, organization, as_of: date, school_id: int | None = None) -> dict:
+    """Assets, liabilities and equity at the end of `as_of`.
+
+    Revenue and expense accounts are not zeroed until a year-end close is
+    posted, so their running net is shown as `current_earnings_minor` inside
+    equity. That keeps assets = liabilities + equity at every date, closed or
+    not. `is_balanced` reports whether it does."""
+    lines = _scoped_lines(organization, school_id).filter(journal__entry_date__lte=as_of)
+    assets = _balances(lines, ("asset",))
+    liabilities = _balances(lines, ("liability",))
+    equity = _balances(lines, ("equity",))
+    earnings = sum(r.amount_minor for r in _balances(lines, ("revenue",))) - sum(
+        r.amount_minor for r in _balances(lines, ("expense",))
+    )
+    total_assets = sum(r.amount_minor for r in assets)
+    total_liabilities = sum(r.amount_minor for r in liabilities)
+    total_equity = sum(r.amount_minor for r in equity) + earnings
+    return {
+        "as_of": as_of,
+        "assets": assets,
+        "liabilities": liabilities,
+        "equity": equity,
+        "current_earnings_minor": earnings,
+        "total_assets_minor": total_assets,
+        "total_liabilities_minor": total_liabilities,
+        "total_equity_minor": total_equity,
+        "is_balanced": total_assets == total_liabilities + total_equity,
+    }
