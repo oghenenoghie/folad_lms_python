@@ -5,6 +5,7 @@ const ENTITIES: Record<string, string> = { "&amp;": "&", "&lt;": "<", "&gt;": ">
  * script in a candidate's browser. Paragraph breaks are kept. */
 export function htmlToText(html: string): string {
   return html
+    .replace(/<\s*(script|style)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, "")
     .replace(/<\s*(br|\/p|\/div|\/li|\/h[1-6])\s*\/?>/gi, "\n")
     .replace(/<[^>]*>/g, "")
     .replace(/&(amp|lt|gt|quot|nbsp|#39);/g, (m) => ENTITIES[m] ?? m)
@@ -53,3 +54,18 @@ export const SUPPORTED_TYPES = new Set([
   "numeric",
   "image_selection",
 ]);
+
+/** Exam.instructions is a free-form JSON field with no documented shape.
+ * Accepts a string, {html|text}, {blocks:[{content:{html|text}}]} or a list
+ * of those, and returns plain text ("" when there is nothing to show). */
+export function instructionsToText(value: unknown): string {
+  if (typeof value === "string") return htmlToText(value);
+  if (Array.isArray(value)) return value.map(instructionsToText).filter(Boolean).join("\n\n");
+  if (value && typeof value === "object") {
+    const o = value as Record<string, unknown>;
+    for (const key of ["html", "text"]) if (typeof o[key] === "string") return htmlToText(o[key] as string);
+    if (o.content) return instructionsToText(o.content);
+    if (o.blocks) return instructionsToText(o.blocks);
+  }
+  return "";
+}

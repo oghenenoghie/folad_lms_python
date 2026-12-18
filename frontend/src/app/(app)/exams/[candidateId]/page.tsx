@@ -5,7 +5,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { StartButton } from "@/components/cbt/start-button";
 import { getMyCandidates } from "@/lib/cbt/server";
-import { formatDateTime, htmlToText } from "@/lib/cbt/format";
+import { formatDateTime, instructionsToText } from "@/lib/cbt/format";
 
 export const metadata: Metadata = { title: "Exam instructions" };
 
@@ -18,7 +18,9 @@ export default async function ExamInstructionsPage({ params }: { params: Promise
   const a = c.attempt;
   const live = a?.status === "in_progress";
   const done = a !== null && a.status !== "not_started" && !live;
-  const open = c.exam.status === "open" && c.is_eligible;
+  // "published" is the state in which the API accepts attempts; the server also
+  // enforces the start/end window and shows its own message if it is outside it.
+  const open = c.exam.status === "published" && c.is_eligible;
 
   return (
     <div className="mx-auto max-w-3xl space-y-6 p-6">
@@ -56,7 +58,7 @@ export default async function ExamInstructionsPage({ params }: { params: Promise
         <h2 id="inst" className="font-medium">
           Instructions
         </h2>
-        <p className="whitespace-pre-line text-sm leading-6">{htmlToText(c.exam.instructions) || "No special instructions."}</p>
+        <p className="whitespace-pre-line text-sm leading-6">{instructionsToText(c.exam.instructions) || "No special instructions."}</p>
         <ul className="list-disc space-y-1 pl-5 text-sm text-muted-foreground">
           <li>The timer is kept by the server and keeps running if you close the page.</li>
           <li>Answers save as you work. Switching tabs, leaving full screen and copying are recorded for your invigilator.</li>
@@ -76,7 +78,7 @@ export default async function ExamInstructionsPage({ params }: { params: Promise
           <StartButton candidateId={c.public_id} resume={live} />
         ) : (
           <p className="text-sm text-muted-foreground">
-            {!c.is_eligible ? "You are not eligible to sit this exam. Speak to your invigilator." : `This exam is not open yet. It opens ${formatDateTime(c.exam.start_at)}.`}
+            {!c.is_eligible ? "You are not eligible to sit this exam. Speak to your invigilator." : `This exam is not available yet. Its window is ${formatDateTime(c.exam.start_at)} to ${formatDateTime(c.exam.end_at)}.`}
           </p>
         )}
       </div>

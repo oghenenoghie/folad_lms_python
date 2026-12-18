@@ -43,7 +43,7 @@ export type MyCandidate = {
     duration_minutes: number;
     total_marks: string;
     pass_mark: string;
-    instructions: string;
+    instructions: unknown;
     start_at: string;
     end_at: string;
   };
@@ -147,4 +147,31 @@ export type ItemAnalysis = {
   correct_count: number;
   facility_index: string | number | null;
   discrimination_index: string | number | null;
+};
+
+export type StaffAttempt = MyAttemptSummary & {
+  exam: string;
+  candidate: string;
+  flagged_for_review: boolean;
+  created_at: string;
+};
+
+export type StaffAnswer = {
+  public_id: string;
+  exam_question: string;
+  response: Record<string, unknown>;
+  is_correct: boolean | null;
+  marks_awarded: string | null;
+  graded_at: string | null;
+  time_spent_seconds: number;
+  flagged: boolean;
+  answered_at: string | null;
+};
+
+export type AttemptEventRow = { public_id: string; event_type: ProctorEvent; created_at: string };
+
+export type StaffExamQuestion = {
+  public_id: string;
+  effective_marks: string;
+  snapshot: { question_type: QuestionType; blocks: QuestionBlock[] } | null;
 };

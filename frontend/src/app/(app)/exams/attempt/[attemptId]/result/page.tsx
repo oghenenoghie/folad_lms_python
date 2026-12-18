@@ -16,6 +16,9 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
   if (a.status === "in_progress") redirect(`/exams/attempt/${attemptId}`);
 
   const expired = a.status === "expired";
+  // Written answers are marked by a person; until then the score is partial and
+  // a pass/fail verdict would mislead.
+  const hasWritten = detail.questions.some((q) => ["short_answer", "long_answer"].includes(q.snapshot.question_type));
 
   return (
     <div className="mx-auto max-w-xl space-y-6 p-6">
@@ -39,12 +42,16 @@ export default async function AttemptResultPage({ params }: { params: Promise<{ 
           <dd className="text-2xl font-semibold">{a.grade || "—"}</dd>
         </div>
       </dl>
-      <p>
-        <Badge variant={a.passed ? "default" : "secondary"}>{a.passed ? "Passed" : "Not passed"}</Badge>
-      </p>
-      <p className="text-sm text-muted-foreground">
-        Written answers are marked by a teacher, so this score may rise once they have been marked.
-      </p>
+      {hasWritten ? (
+        <p className="text-sm text-muted-foreground">
+          <Badge variant="outline">Provisional</Badge> Written answers are marked by a teacher. This score covers the
+          automatically marked questions only and may rise.
+        </p>
+      ) : (
+        <p>
+          <Badge variant={a.passed ? "default" : "secondary"}>{a.passed ? "Passed" : "Not passed"}</Badge>
+        </p>
+      )}
       <Button asChild variant="secondary">
         <Link href="/exams">Back to my exams</Link>
       </Button>

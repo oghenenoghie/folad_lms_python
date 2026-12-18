@@ -14,7 +14,7 @@ function statusOf(c: MyCandidate): { label: string; variant: "default" | "second
   if (a?.status === "in_progress") return { label: "In progress", variant: "default" };
   if (a && a.status !== "not_started") return { label: "Completed", variant: "secondary" };
   if (!c.is_eligible) return { label: "Not eligible", variant: "outline" };
-  return { label: c.exam.status === "open" ? "Open" : "Scheduled", variant: "outline" };
+  return { label: c.exam.status === "published" ? "Available" : "Scheduled", variant: "outline" };
 }
 
 export default async function MyExamsPage() {

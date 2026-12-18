@@ -41,3 +41,14 @@ export const getStaffQuestions = (status?: string) =>
   getList<import("@/lib/cbt/types").StaffQuestion>(
     `/api/v1/cbt/questions?page_size=100${status ? `&status=${encodeURIComponent(status)}` : ""}`,
   );
+
+export const getExamAttempts = (id: string) =>
+  getList<import("@/lib/cbt/types").StaffAttempt>(`/api/v1/cbt/exams/${id}/attempts?page_size=100`);
+export const getExamAttemptDetail = (id: string, attemptId: string) =>
+  getData<{
+    attempt: import("@/lib/cbt/types").StaffAttempt;
+    answers: import("@/lib/cbt/types").StaffAnswer[];
+    events: import("@/lib/cbt/types").AttemptEventRow[];
+  }>(`/api/v1/cbt/exams/${id}/attempts/${attemptId}`);
+export const getExamQuestions = (id: string) =>
+  getList<import("@/lib/cbt/types").StaffExamQuestion>(`/api/v1/cbt/exams/${id}/questions?page_size=200`);

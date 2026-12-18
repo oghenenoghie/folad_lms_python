@@ -6,7 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ActionButton } from "@/components/cbt/action-button";
-import { getExamAnalytics, getExamLive, getStaffExam } from "@/lib/cbt/server";
+import { getExamAnalytics, getExamAttempts, getExamLive, getStaffExam } from "@/lib/cbt/server";
 import { formatClock, formatDateTime } from "@/lib/cbt/format";
 import { archiveExam, publishExam } from "@/lib/actions/cbt";
 
@@ -18,7 +18,8 @@ export default async function CbtExamDetailPage({ params }: { params: Promise<{ 
   const { examId } = await params;
   const exam = await getStaffExam(examId);
   if (!exam) notFound();
-  const [live, analytics] = await Promise.all([getExamLive(examId), getExamAnalytics(examId)]);
+  const [live, analytics, attempts] = await Promise.all([getExamLive(examId), getExamAnalytics(examId), getExamAttempts(examId)]);
+  const attemptByCandidate = new Map((attempts ?? []).map((a) => [a.candidate, a.public_id]));
   const s = analytics?.summary;
 
   return (
@@ -68,6 +69,7 @@ export default async function CbtExamDetailPage({ params }: { params: Promise<{ 
                 <TableHead className="text-right">Answered</TableHead>
                 <TableHead className="text-right">Time left</TableHead>
                 <TableHead>Last activity</TableHead>
+                <TableHead className="w-24" />
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -95,6 +97,16 @@ export default async function CbtExamDetailPage({ params }: { params: Promise<{ 
                     {c.seconds_remaining === null ? "—" : formatClock(c.seconds_remaining)}
                   </TableCell>
                   <TableCell className="text-sm">{formatDateTime(c.last_activity_at)}</TableCell>
+                  <TableCell>
+                    {attemptByCandidate.has(c.candidate) && (
+                      <Link
+                        href={`/cbt/exams/${examId}/attempts/${attemptByCandidate.get(c.candidate)}`}
+                        className="text-sm underline-offset-4 hover:underline"
+                      >
+                        Review
+                      </Link>
+                    )}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

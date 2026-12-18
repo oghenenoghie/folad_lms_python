@@ -56,3 +56,20 @@ export async function decideQuestion(id: string, decision: "approve" | "reject" 
   if (r.success) revalidatePath("/cbt/questions");
   return r;
 }
+
+export async function gradeAnswer(answerId: string, examId: string, attemptId: string, marks: string) {
+  const fail = (message: string) => ({ success: false, message, errors: null, data: null }) as ActionResult;
+  if (![answerId, examId, attemptId].every((v) => UUID.test(v))) return fail("Invalid request.");
+  if (!/^\d{1,6}(\.\d{1,2})?$/.test(marks)) return fail("Enter marks as a number with at most two decimals.");
+  const res = await authorizedDjangoFetch(`/api/v1/cbt/answers/${answerId}/grade`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ marks_awarded: marks }),
+  });
+  const r = await toActionResult(res);
+  if (r.success) {
+    revalidatePath(`/cbt/exams/${examId}/attempts/${attemptId}`);
+    revalidatePath(`/cbt/exams/${examId}`);
+  }
+  return r;
+}
