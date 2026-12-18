@@ -43,6 +43,7 @@ INSTALLED_APPS = [
     "apps.tenancy",
     "apps.accounts",
     "apps.schools",
+    "apps.accounting",
     "apps.students",
     "apps.staff",
     "apps.parents",

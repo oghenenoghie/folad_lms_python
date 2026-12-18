@@ -509,6 +509,8 @@ Architecture (this document) → then the 20-step build order from the prompt, g
 | **M6** | Attendance, timetable | Attendance audit trail; timetable conflict detection |
 | **M7** | Examinations, assessments, results, report cards | Result workflow (enter→submit→review→verify→publish); PDF report cards via Celery |
 | **M8** | Fees, invoices, payments, receipts, finance reports | Transactional payment posting; append-only ledger; refunds as reversals |
+
+Note: the ledger itself lives in `apps/accounting` (see `docs/ACCOUNTING.md`), separate from the M8 `finance` app. M8 posts to it through the accounting services; it does not own ledger tables.
 | **M9** | Library, inventory, transport, hostel | Inventory/loan/allocation integrity constraints |
 | **M10** | Assignments, communication, notifications, documents | Notification center; storage + presigned downloads |
 | **M11** | Dashboards, analytics, reports | Role dashboards; export to PDF/Excel/CSV |
