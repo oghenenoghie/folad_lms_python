@@ -1163,7 +1163,7 @@ requires-dist = [
     { name = "boto3", specifier = ">=1.34,<2.0" },
     { name = "celery", specifier = ">=5.4,<5.5" },
     { name = "dj-database-url", specifier = ">=2.2,<2.3" },
-    { name = "django", specifier = ">=5.2,<5.3" },
+    { name = "django", specifier = ">=5.2.20,<5.3" },
     { name = "django-environ", specifier = ">=0.11,<0.12" },
     { name = "django-unfold", specifier = ">=0.104.1" },
     { name = "djangorestframework", specifier = ">=3.18.2,<3.19" },
