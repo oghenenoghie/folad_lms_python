@@ -3,7 +3,7 @@ from rest_framework import serializers
 from apps.accounting.domain.chart_template import ROLE_ACCOUNT_TYPES
 from apps.accounting.domain.numbering import AccountCategory
 
-from .models import AccountingPeriod, ChartAccount, JournalEntry, LedgerEntry
+from .models import AccountingPeriod, ChartAccount, JournalDraft, JournalEntry, LedgerEntry
 
 
 class ChartAccountSerializer(serializers.ModelSerializer):
@@ -152,4 +152,22 @@ class ManualJournalSerializer(serializers.Serializer):
 
 class ReverseJournalSerializer(serializers.Serializer):
     reversal_date = serializers.DateField()
+    reason = serializers.CharField(max_length=500)
+
+
+class JournalDraftSerializer(serializers.ModelSerializer):
+    created_by = serializers.UUIDField(source="created_by.public_id", read_only=True, default=None)
+    decided_by = serializers.UUIDField(source="decided_by.public_id", read_only=True, default=None)
+    journal = serializers.UUIDField(source="journal.public_id", read_only=True, default=None)
+
+    class Meta:
+        model = JournalDraft
+        fields = [
+            "public_id", "status", "entry_date", "source_type", "reference", "description", "lines",
+            "created_by", "created_at", "decided_by", "decided_at", "decision_note", "journal",
+        ]
+        read_only_fields = fields
+
+
+class RejectDraftSerializer(serializers.Serializer):
     reason = serializers.CharField(max_length=500)

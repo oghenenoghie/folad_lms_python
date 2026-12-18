@@ -14,7 +14,7 @@ from apps.core.generics import TenantListCreateAPIView, TenantRetrieveUpdateDest
 from apps.core.responses import envelope, error_envelope
 from apps.schools.models import Department, School
 
-from .models import AccountingPeriod, ChartAccount, JournalEntry
+from .models import AccountingPeriod, ChartAccount, JournalDraft, JournalEntry
 from .serializers import (
     AccountingPeriodSerializer,
     ChartAccountCreateSerializer,
@@ -22,15 +22,18 @@ from .serializers import (
     ChartAccountUpdateSerializer,
     GeneratePeriodsSerializer,
     JournalDetailSerializer,
+    JournalDraftSerializer,
     JournalListSerializer,
     ManualJournalSerializer,
     MappingUpdateSerializer,
+    RejectDraftSerializer,
     ReopenPeriodSerializer,
     ReverseJournalSerializer,
     SeedChartSerializer,
 )
 from .services import (
     chart_service,
+    draft_service,
     mapping_service,
     period_service,
     posting_service,
@@ -510,3 +513,91 @@ class BalanceSheetView(APIView):
                 "is_balanced": report["is_balanced"],
             }
         )
+
+
+# --- maker-checker drafts ----------------------------------------------------
+
+
+class JournalDraftListCreateView(APIView):
+    def get_permissions(self):
+        if self.request.method == "POST":
+            code = "journals.draft"
+        else:
+            code = "journals.view"
+        return [IsAuthenticated(), require_permission(code)()]
+
+    def get(self, request):
+        qs = JournalDraft.objects.select_related("created_by", "decided_by", "journal")
+        if request.query_params.get("status"):
+            qs = qs.filter(status=request.query_params["status"])
+        return envelope({"results": JournalDraftSerializer(qs[:200], many=True).data})
+
+    def post(self, request):
+        serializer = ManualJournalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            draft = draft_service.submit_draft(
+                organization=request.user.organization,
+                entry_date=data["entry_date"],
+                source_type=data["source_type"],
+                description=data["description"],
+                reference=data["reference"],
+                lines=data["lines"],
+                actor=request.user,
+            )
+        except AccountingError as exc:
+            return _failure(exc)
+        return envelope(JournalDraftSerializer(draft).data, message="draft submitted for approval", status=201)
+
+
+class JournalDraftDetailView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("journals.view")]
+
+    def get(self, request, public_id):
+        draft, missing = _get_or_404(JournalDraft.objects, public_id, "draft")
+        if missing:
+            return missing
+        return envelope(JournalDraftSerializer(draft).data)
+
+
+class JournalDraftApproveView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("journals.approve")]
+
+    def post(self, request, public_id):
+        draft, missing = _get_or_404(JournalDraft.objects, public_id, "draft")
+        if missing:
+            return missing
+        try:
+            journal = draft_service.approve_draft(
+                organization=request.user.organization, draft=draft, actor=request.user
+            )
+        except AccountingError as exc:
+            return _failure(exc)
+        detail = _journal_queryset().prefetch_related("lines__account").get(pk=journal.pk)
+        return envelope(JournalDetailSerializer(detail).data, message="draft approved and posted", status=201)
+
+
+class JournalDraftRejectView(APIView):
+    """Reject needs journals.approve, so an author who lacks it cannot
+    withdraw their own draft; that is deliberate: withdrawal is a decision
+    on the record too."""
+
+    permission_classes = [IsAuthenticated, require_permission("journals.approve")]
+
+    def post(self, request, public_id):
+        draft, missing = _get_or_404(JournalDraft.objects, public_id, "draft")
+        if missing:
+            return missing
+        serializer = RejectDraftSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            draft = draft_service.reject_draft(
+                organization=request.user.organization,
+                draft=draft,
+                actor=request.user,
+                reason=serializer.validated_data["reason"],
+            )
+        except AccountingError as exc:
+            return _failure(exc)
+        return envelope(JournalDraftSerializer(draft).data, message="draft rejected")
