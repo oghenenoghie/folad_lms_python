@@ -9,7 +9,7 @@ import { NAV_SECTIONS } from "@/lib/nav";
 
 function isActive(pathname: string, href?: string) {
   if (!href) return false;
-  return href === "/dashboard" ? pathname === href : pathname.startsWith(href);
+  return href === "/dashboard" || href === "/exams" ? pathname === href || (href === "/exams" && pathname.startsWith("/exams/")) : pathname.startsWith(href);
 }
 
 export function SidebarNav() {

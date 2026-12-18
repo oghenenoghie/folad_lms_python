@@ -1,6 +1,9 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Briefcase,
+  ClipboardList,
+  FileQuestion,
+  MonitorCheck,
   Building2,
   GraduationCap,
   HeartHandshake,
@@ -36,6 +39,14 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "Staff & teachers", icon: Briefcase, href: "/staff", enabled: true },
       { label: "Parents & guardians", icon: HeartHandshake, enabled: false },
       { label: "Schools & academics", icon: Building2, href: "/schools", enabled: true },
+    ],
+  },
+  {
+    heading: "Computer-based tests",
+    items: [
+      { label: "My exams", icon: MonitorCheck, href: "/exams", enabled: true },
+      { label: "CBT exams", icon: ClipboardList, href: "/cbt/exams", enabled: true },
+      { label: "Question bank", icon: FileQuestion, href: "/cbt/questions", enabled: true },
     ],
   },
   {
