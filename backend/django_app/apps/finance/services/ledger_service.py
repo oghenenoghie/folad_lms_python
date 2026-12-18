@@ -12,9 +12,9 @@ as read-only history of what was posted before this cutover; nothing writes
 to them any more. Invoices issued before the cutover have no journal in the
 new ledger, so payments or refunds against them post only their own side.
 """
+from django.db import transaction
 from django.utils import timezone
 
-from apps.accounting.domain.posting_rules import PostingLine
 from apps.accounting.domain.school_postings import (
     FeeInvoiceItem,
     build_fee_invoice_postings,
@@ -24,6 +24,7 @@ from apps.accounting.domain.school_postings import (
 from apps.accounting.models import ChartAccount, JournalEntry, JournalSource
 from apps.accounting.services import chart_service, mapping_service, posting_service
 from apps.accounting.services.errors import AccountingError
+from apps.tenancy.models import Organization
 
 from .exceptions import LedgerPostingError
 
@@ -44,11 +45,16 @@ def _code(organization, role: str) -> str:
 
 
 def _ensure_books(organization, actor) -> None:
-    """A school's first finance posting sets up its chart of accounts. The
-    seed is idempotent and only adds what is missing, so this is a cheap
-    existence check once the chart is there."""
-    if not ChartAccount.all_tenants.filter(organization=organization).exists():
-        chart_service.seed_default_chart(organization=organization, actor=actor)
+    """A school's first finance posting sets up its chart of accounts. Two
+    simultaneous first postings would both try to seed, so the check repeats
+    under a lock on the organization row; once the chart exists this is a
+    single cheap query."""
+    if ChartAccount.all_tenants.filter(organization=organization).exists():
+        return
+    with transaction.atomic():
+        Organization.objects.select_for_update().get(pk=organization.pk)
+        if not ChartAccount.all_tenants.filter(organization=organization).exists():
+            chart_service.seed_default_chart(organization=organization, actor=actor)
 
 
 def _cash_role(method: str) -> str:

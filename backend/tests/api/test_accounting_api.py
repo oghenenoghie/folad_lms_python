@@ -1,5 +1,4 @@
 import pytest
-
 from apps.accounts.models import Permission, Role, RolePermission, UserRole
 
 ALL_PERMS = [
