@@ -14,7 +14,7 @@ def _post(c, lines, entry_date):
 
 
 @pytest.fixture
-def year(seeded):
+def year(seeded):  # noqa: F811
     c = seeded
     assert c.post(f"{BASE}/periods/generate", {"fiscal_year": 2026}, format="json").status_code == 201
     _post(c, [{"account": "cash_on_hand", "debit_minor": 1_000_000}, {"account": "owners_equity", "credit_minor": 1_000_000}], "2026-01-02")
@@ -61,7 +61,7 @@ def test_close_runs_once_per_year(year):
 
 
 @pytest.mark.django_db
-def test_close_refused_without_periods_without_activity_or_after_last_period_closed(seeded, year):
+def test_close_refused_without_periods_without_activity_or_after_last_period_closed(seeded, year):  # noqa: F811
     c = year
     assert c.post(f"{BASE}/periods/close-year", {"fiscal_year": 2031}, format="json").status_code == 400
     assert c.post(f"{BASE}/periods/close-year", {"fiscal_year": 1800}, format="json").status_code == 400
@@ -74,7 +74,7 @@ def test_close_refused_without_periods_without_activity_or_after_last_period_clo
 
 
 @pytest.mark.django_db
-def test_year_without_pnl_activity_is_refused(seeded):
+def test_year_without_pnl_activity_is_refused(seeded):  # noqa: F811
     seeded.post(f"{BASE}/periods/generate", {"fiscal_year": 2027}, format="json")
     r = seeded.post(f"{BASE}/periods/close-year", {"fiscal_year": 2027}, format="json")
     assert r.status_code == 400 and "no revenue or expense" in str(r.json())

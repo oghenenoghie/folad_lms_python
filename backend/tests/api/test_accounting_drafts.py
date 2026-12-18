@@ -1,6 +1,6 @@
 """Maker-checker for manual journals."""
 import pytest
-from django.db import IntegrityError, connection, transaction
+from django.db import IntegrityError, transaction
 
 from apps.accounting.models import JournalDraft, JournalEntry
 from tests.api.test_accounting_api import PW, _grant, _login
@@ -155,3 +155,14 @@ def test_permissions_and_tenant_isolation(team, api_client, other_organization, 
     assert xc.get(f"{BASE}/journal-drafts/{draft_id}").status_code == 404
     assert xc.post(f"{BASE}/journal-drafts/{draft_id}/approve", {}, format="json").status_code == 404
     assert xc.get(f"{BASE}/journal-drafts").json()["data"]["results"] == []
+
+
+@pytest.mark.django_db
+def test_draft_table_has_row_level_security_forced():
+    from django.db import connection
+
+    with connection.cursor() as cur:
+        cur.execute(
+            "SELECT relrowsecurity, relforcerowsecurity FROM pg_class WHERE relname = 'accounting_journal_draft'"
+        )
+        assert cur.fetchone() == (True, True)

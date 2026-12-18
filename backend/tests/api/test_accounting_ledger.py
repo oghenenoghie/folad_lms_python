@@ -163,7 +163,7 @@ def test_posting_writes_header_and_lines_in_minor_units(books, user_factory):
     journal = _post(books, _invoice_lines(1_250_050), reference="INV-1", actor=actor)
     assert journal.currency_code == "NGN" and journal.created_by_id == actor.id
     lines = list(journal.lines.order_by("id"))
-    assert [(l.account.code, l.debit_minor, l.credit_minor) for l in lines] == [
+    assert [(line.account.code, line.debit_minor, line.credit_minor) for line in lines] == [
         ("fees_receivable", 1_250_050, 0),
         ("tuition_revenue", 0, 1_250_050),
     ]

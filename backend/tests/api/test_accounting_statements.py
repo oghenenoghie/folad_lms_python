@@ -26,7 +26,7 @@ def _is(client, a, b):
 
 
 @pytest.fixture
-def activity(seeded):
+def activity(seeded):  # noqa: F811
     c = seeded
     # opening capital
     _post(c, [{"account": "cash_on_hand", "debit_minor": 1_000_000}, {"account": "owners_equity", "credit_minor": 1_000_000}], "2026-01-01")
