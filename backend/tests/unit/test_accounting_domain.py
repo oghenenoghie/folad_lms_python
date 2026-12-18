@@ -226,3 +226,35 @@ def test_template_has_no_tax_accounts():
     """Tax treatment of school fees is unverified; the template must not
     pretend otherwise."""
     assert not [a.code for a in CHART_TEMPLATE if "vat" in a.code or "wht" in a.code]
+
+
+def test_invoice_postings_with_discount_keep_revenue_gross_and_balance():
+    from apps.accounting.domain.school_postings import FeeInvoiceItem, build_fee_invoice_postings
+
+    lines = build_fee_invoice_postings(
+        receivable_account="fees_receivable",
+        items=[FeeInvoiceItem("tuition_revenue", 500_000)],
+        discount_account="discounts_scholarships",
+        discount_minor=100_000,
+    )
+    by_account = {line.account: (line.debit_minor, line.credit_minor) for line in lines}
+    assert by_account == {
+        "fees_receivable": (400_000, 0),
+        "discounts_scholarships": (100_000, 0),
+        "tuition_revenue": (0, 500_000),
+    }
+
+
+def test_invoice_postings_refuse_bad_discounts():
+    import pytest
+
+    from apps.accounting.domain.school_postings import FeeInvoiceItem, build_fee_invoice_postings
+
+    items = [FeeInvoiceItem("tuition_revenue", 500_000)]
+    for kwargs in (
+        {"discount_minor": 500_000, "discount_account": "d"},   # as large as the invoice
+        {"discount_minor": 1},                                   # no account
+        {"discount_minor": -1, "discount_account": "d"},         # negative
+    ):
+        with pytest.raises(ValueError):
+            build_fee_invoice_postings(receivable_account="r", items=items, **kwargs)

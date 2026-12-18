@@ -392,3 +392,74 @@ def test_closed_period_blocks_issuing_with_409_and_leaves_the_invoice_a_draft(
     issue = api_client.post(f"/api/v1/invoices/{created}/issue")
     assert issue.status_code == 409
     assert api_client.get(f"/api/v1/invoices/{created}").json()["data"]["status"] == "draft"
+
+
+@pytest.mark.django_db
+def test_discounted_invoice_books_gross_revenue_and_the_discount_separately(
+    api_client, finance_user, finance_fixture_set, fee_structure_factory, fee_item_factory,
+):
+    _grant(finance_user, "discounts.create", "discounts.view")
+    school, term, student = (finance_fixture_set[k] for k in ("school", "term", "student"))
+    discount = api_client.post(
+        "/api/v1/discounts",
+        {"school": str(school.public_id), "name": "Sibling", "discount_type": "fixed_amount",
+         "fixed_amount_minor": 100_000},
+        format="json",
+    )
+    assert discount.status_code == 201, discount.json()
+    structure = fee_structure_factory(term=term)
+    item = fee_item_factory(fee_structure=structure, name="Tuition", amount_minor=500_000)
+    invoice = api_client.post(
+        "/api/v1/invoices", {"student": str(student.public_id), "term": str(term.public_id)}, format="json"
+    ).json()["data"]["public_id"]
+    line = api_client.post(
+        "/api/v1/invoice-lines",
+        {"invoice": invoice, "fee_item": str(item.public_id), "discount": discount.json()["data"]["public_id"]},
+        format="json",
+    )
+    assert line.status_code == 201, line.json()
+    issued = api_client.post(f"/api/v1/invoices/{invoice}/issue")
+    assert issued.status_code == 200, issued.json()
+    assert issued.json()["data"]["total_minor"] == 400_000
+
+    assert _balances(api_client) == {
+        "fees_receivable": 400_000,          # what the student actually owes
+        "tuition_revenue": -500_000,         # gross price
+        "discounts_scholarships": 100_000,   # contra-revenue
+    }
+    assert _trial_balance(api_client)["is_balanced"] is True
+
+    pay = api_client.post(
+        "/api/v1/payments",
+        {"invoice": invoice, "reference": "D-1", "amount_minor": 400_000, "method": "cash"},
+        format="json",
+    )
+    assert pay.status_code == 201, pay.json()
+    assert _balances(api_client)["fees_receivable"] == 0
+
+    cancelled = api_client.post(f"/api/v1/invoices/{invoice}/cancel")
+    assert cancelled.status_code == 409  # paid invoices cannot be cancelled; ledger untouched
+    assert _trial_balance(api_client)["is_balanced"] is True
+
+
+@pytest.mark.django_db
+def test_cancelling_a_discounted_invoice_reverses_the_discount_too(
+    api_client, finance_user, finance_fixture_set, fee_structure_factory, fee_item_factory,
+):
+    _grant(finance_user, "discounts.create", "discounts.view")
+    school, term, student = (finance_fixture_set[k] for k in ("school", "term", "student"))
+    d = api_client.post(
+        "/api/v1/discounts",
+        {"school": str(school.public_id), "name": "Staff", "discount_type": "percentage", "percentage": "20"},
+        format="json",
+    ).json()["data"]["public_id"]
+    structure = fee_structure_factory(term=term)
+    item = fee_item_factory(fee_structure=structure, name="Tuition", amount_minor=500_000)
+    invoice = api_client.post(
+        "/api/v1/invoices", {"student": str(student.public_id), "term": str(term.public_id)}, format="json"
+    ).json()["data"]["public_id"]
+    api_client.post("/api/v1/invoice-lines", {"invoice": invoice, "fee_item": str(item.public_id), "discount": d}, format="json")
+    assert api_client.post(f"/api/v1/invoices/{invoice}/issue").status_code == 200
+    assert _balances(api_client)["discounts_scholarships"] == 100_000
+    assert api_client.post(f"/api/v1/invoices/{invoice}/cancel").status_code == 200
+    assert set(_balances(api_client).values()) == {0}

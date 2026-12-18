@@ -39,15 +39,34 @@ def build_fee_invoice_postings(
     items: Sequence[FeeInvoiceItem],
     school_id: int | None = None,
     description: str = "",
+    discount_account: str | None = None,
+    discount_minor: int = 0,
 ) -> tuple[PostingLine, ...]:
-    """Dr fees receivable (total) / Cr revenue (one line per fee item)."""
+    """Dr fees receivable (what the student owes) / Cr revenue (one line per
+    fee item, at the gross price).
+
+    When the invoice carries discounts or scholarships, pass the total as
+    `discount_minor` and the account as `discount_account`: revenue stays
+    gross and the discount is its own debit (a contra-revenue account), so
+    reports show what was given away. Receivable is the net."""
     if not items:
         raise ValueError("a fee invoice needs at least one item")
     for item in items:
         _require_positive(item.amount_minor, "a fee item amount")
     total = sum(item.amount_minor for item in items)
+    if discount_minor < 0 or isinstance(discount_minor, bool):
+        raise ValueError("a discount amount cannot be negative")
+    if discount_minor and not discount_account:
+        raise ValueError("a discount needs a discount account")
+    if discount_minor >= total:
+        raise ValueError("a discount cannot be as large as the invoice")
     lines = [
-        PostingLine(receivable_account, debit_minor=total, description=description, school_id=school_id),
+        PostingLine(receivable_account, debit_minor=total - discount_minor, description=description, school_id=school_id),
+        *(
+            [PostingLine(discount_account, debit_minor=discount_minor, description=description, school_id=school_id)]
+            if discount_minor
+            else []
+        ),
         *(
             PostingLine(
                 item.revenue_account,
