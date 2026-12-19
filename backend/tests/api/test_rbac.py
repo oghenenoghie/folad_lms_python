@@ -30,7 +30,7 @@ def test_permission_denied_without_role(organization, user_factory):
 def test_permission_allowed_with_role(organization, user_factory):
     user = user_factory(organization=organization)
     perm = Permission.objects.create(code="widgets.view", module="widgets", action="view")
-    role = Role.objects.create(name="TEACHER", label="Teacher")
+    role = Role.objects.create(name="RBAC_TEST_ROLE", label="Teacher")
     RolePermission.objects.create(role=role, permission=perm)
     UserRole.objects.create(user=user, role=role)
 

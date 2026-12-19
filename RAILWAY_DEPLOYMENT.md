@@ -388,6 +388,25 @@ risky manual operation against production data:
    `neondatabase/create-branch-action` mechanism can be used ad hoc from
    the Neon console for a manual pre-change snapshot.
 
+## 19. Scheduled tasks (fee reminders, etc.)
+
+`apps.finance.tasks.notifications.send_fee_reminders` is scheduled daily
+via `config/celery.py`'s `beat_schedule` — but as noted at the top of
+this doc, **no Celery worker or beat process is deployed on Railway
+yet**, so a beat-scheduled task alone will not actually fire in this
+environment. Until a worker/beat service is added:
+
+- Run `python manage.py send_fee_reminders` — it executes the same logic
+  synchronously, in-process, no broker/worker needed.
+- Wire that command into whatever scheduling this deployment already has
+  (Railway's own cron/scheduled-job feature, or an external scheduler
+  hitting a protected endpoint) to actually get daily reminders, rather
+  than relying on Celery Beat.
+- Once a real worker + beat process is deployed, `beat_schedule` takes
+  over on its own and the manual command becomes redundant (safe to keep
+  running either way — the cooldown in `reminder_service` prevents
+  double-sending).
+
 ---
 
 ## Verification performed before writing this document
@@ -424,7 +443,11 @@ you point production at Neon: create two organizations, two users, and
 confirm cross-tenant reads are actually blocked (§9 above), not just that
 the app boots.
 
-## 19. Dedicated Celery import worker (separate Railway service)
+## 19. Dedicated Celery worker (separate Railway service)
+
+This one worker consumes all queues (`imports`, `reports`, `default`,
+`email_notify`). Also run `railway.beat.toml` as a single-replica service:
+it schedules the import dispatch and the daily fee reminders.
 
 The current Railway configuration deploys **Django web only**. Do not change
 its start command to run Celery alongside Gunicorn: web and worker processes
