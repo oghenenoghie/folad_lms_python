@@ -17,3 +17,8 @@ class InvalidPaymentAmount(FinanceError):
 
 class InvalidRefundAmount(FinanceError):
     pass
+
+
+class LedgerPostingError(FinanceError):
+    """The accounting ledger refused a posting (closed period, chart not
+    usable, unmapped role). Surfaces as 409 like every other FinanceError."""

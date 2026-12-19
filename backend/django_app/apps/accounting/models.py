@@ -55,7 +55,7 @@ class ChartAccount(BaseModel):
             models.UniqueConstraint(
                 fields=["organization", "account_number"], name="uq_chart_account_org_number"
             ),
-            models.CheckConstraint(check=models.Q(level__gte=1), name="ck_chart_account_level"),
+            models.CheckConstraint(condition=models.Q(level__gte=1), name="ck_chart_account_level"),
         ]
 
     def __str__(self) -> str:
@@ -97,11 +97,11 @@ class AccountingPeriod(BaseModel):
                 fields=["organization", "fiscal_year", "period_number"], name="uq_accounting_period_number"
             ),
             models.CheckConstraint(
-                check=models.Q(period_number__gte=1, period_number__lte=12),
+                condition=models.Q(period_number__gte=1, period_number__lte=12),
                 name="ck_accounting_period_number",
             ),
             models.CheckConstraint(
-                check=models.Q(start_date__lte=models.F("end_date")), name="ck_accounting_period_dates"
+                condition=models.Q(start_date__lte=models.F("end_date")), name="ck_accounting_period_dates"
             ),
         ]
         indexes = [models.Index(fields=["organization", "start_date", "end_date"], name="ix_acct_period_dates")]
@@ -128,13 +128,14 @@ class PostingAccountMapping(BaseModel):
 
 
 class JournalSource(models.TextChoices):
-    """What business event produced a journal. Declared up front so wiring a
-    new posting site later never needs a migration."""
+    """What business event produced a journal. Declared up front; adding a
+    value later still needs a state-only choices migration."""
 
     MANUAL = "manual", "Manual journal"
     OPENING_BALANCE = "opening_balance", "Opening balance"
     FEE_INVOICE = "fee_invoice", "Fee invoice"
     FEE_PAYMENT = "fee_payment", "Fee payment"
+    FEE_REFUND = "fee_refund", "Fee refund"
     FEE_DISCOUNT = "fee_discount", "Discount or scholarship"
     CREDIT_APPLICATION = "credit_application", "Student credit applied"
     BAD_DEBT_WRITEOFF = "bad_debt_writeoff", "Bad debt write-off"
@@ -186,7 +187,7 @@ class JournalEntry(UUIDPublicIdModel):
         ordering = ["-entry_date", "-id"]
         constraints = [
             models.CheckConstraint(
-                check=models.Q(reversal_of__isnull=True) | ~models.Q(reversal_reason=""),
+                condition=models.Q(reversal_of__isnull=True) | ~models.Q(reversal_reason=""),
                 name="ck_journal_reversal_has_reason",
             ),
             models.UniqueConstraint(
@@ -225,11 +226,11 @@ class LedgerEntry(UUIDPublicIdModel):
         ordering = ["journal_id", "id"]
         constraints = [
             models.CheckConstraint(
-                check=models.Q(debit_minor__gte=0, credit_minor__gte=0),
+                condition=models.Q(debit_minor__gte=0, credit_minor__gte=0),
                 name="ck_ledger_entry_nonnegative",
             ),
             models.CheckConstraint(
-                check=(
+                condition=(
                     models.Q(debit_minor__gt=0, credit_minor=0)
                     | models.Q(credit_minor__gt=0, debit_minor=0)
                 ),

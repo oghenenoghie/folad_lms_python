@@ -104,6 +104,26 @@ def build_fee_payment_postings(
     return tuple(lines)
 
 
+def build_fee_refund_postings(
+    *,
+    cash_account: str,
+    receivable_account: str,
+    amount_minor: int,
+    school_id: int | None = None,
+    description: str = "",
+) -> tuple[PostingLine, ...]:
+    """Money returned against a payment: Dr fees receivable (the invoice is
+    owed again) / Cr cash or bank. Partial refunds are normal, so this is its
+    own posting rather than a reversal of the whole payment journal."""
+    _require_positive(amount_minor, "a refund amount")
+    lines = (
+        PostingLine(receivable_account, debit_minor=amount_minor, description=description, school_id=school_id),
+        PostingLine(cash_account, credit_minor=amount_minor, description=description, school_id=school_id),
+    )
+    assert_balanced(lines)
+    return lines
+
+
 def build_discount_postings(
     *,
     discount_account: str,

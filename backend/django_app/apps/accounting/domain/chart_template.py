@@ -173,7 +173,7 @@ DEFAULT_ROLE_CODES: dict[str, str] = {
 }
 
 # Every default role must point at an account the template seeds by default.
-assert all(
-    TEMPLATE_BY_CODE[code].kind != TemplateKind.OPTIONAL for code in DEFAULT_ROLE_CODES.values()
-), "a default posting role points at an optional account"
-assert set(DEFAULT_ROLE_CODES) == set(ROLE_ACCOUNT_TYPES)
+if any(TEMPLATE_BY_CODE[code].kind == TemplateKind.OPTIONAL for code in DEFAULT_ROLE_CODES.values()):
+    raise RuntimeError("a default posting role points at an optional account")
+if set(DEFAULT_ROLE_CODES) != set(ROLE_ACCOUNT_TYPES):
+    raise RuntimeError("DEFAULT_ROLE_CODES and ROLE_ACCOUNT_TYPES must name the same roles")

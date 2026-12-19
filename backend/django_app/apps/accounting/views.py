@@ -3,13 +3,13 @@ services/; these map HTTP to a service call and a service error to a status
 code (400 rule violation, 409 period locked or already posted)."""
 from datetime import date
 
-from django.db.models import Count, Sum
+from django.db.models import Sum
 from rest_framework.exceptions import ValidationError
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
-from apps.accounts.permissions import require_permission
 from apps.accounting.domain.posting_rules import PostingLine
+from apps.accounts.permissions import require_permission
 from apps.core.generics import TenantListCreateAPIView, TenantRetrieveUpdateDestroyAPIView
 from apps.core.responses import envelope, error_envelope
 from apps.schools.models import Department, School
@@ -29,7 +29,13 @@ from .serializers import (
     ReverseJournalSerializer,
     SeedChartSerializer,
 )
-from .services import chart_service, mapping_service, period_service, posting_service, report_service
+from .services import (
+    chart_service,
+    mapping_service,
+    period_service,
+    posting_service,
+    report_service,
+)
 from .services.errors import AccountingError, DuplicatePostingError, PeriodLockedError
 
 

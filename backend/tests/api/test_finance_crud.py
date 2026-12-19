@@ -61,6 +61,10 @@ def _issued_invoice(api_client, finance_fixture_set, fee_structure_factory, fee_
     return invoice_public_id
 
 
+def _trial_balance(api_client):
+    return api_client.get("/api/v1/accounting/reports/trial-balance").json()["data"]
+
+
 @pytest.mark.django_db
 def test_invoice_lifecycle_issue_posts_balanced_ledger_entries(
     api_client, organization, user_factory, finance_fixture_set, fee_structure_factory, fee_item_factory,
@@ -68,18 +72,17 @@ def test_invoice_lifecycle_issue_posts_balanced_ledger_entries(
     user = user_factory(organization=organization, email="a@example.com", password="s3cret-pass!")
     _grant(
         user, "invoices.view", "invoices.create", "invoices.issue",
-        "invoice_lines.view", "invoice_lines.create", "ledger_entries.view",
+        "invoice_lines.view", "invoice_lines.create", "accounting_reports.view",
     )
     _login(api_client, "a@example.com", "s3cret-pass!")
 
     _issued_invoice(api_client, finance_fixture_set, fee_structure_factory, fee_item_factory)
 
-    ledger = api_client.get("/api/v1/ledger-entries?ref_type=invoice")
-    entries = ledger.json()["data"]["results"]
-    assert len(entries) == 2
-    assert sum(e["debit_minor"] for e in entries) == sum(e["credit_minor"] for e in entries) == 500_000
-    accounts = {e["account"] for e in entries}
-    assert accounts == {"accounts_receivable", "revenue"}
+    tb = _trial_balance(api_client)
+    assert tb["is_balanced"] is True
+    balances = {r["code"]: r["balance_minor"] for r in tb["rows"]}
+    assert balances == {"fees_receivable": 500_000, "tuition_revenue": -500_000}
+    assert LedgerEntry.all_tenants.count() == 0  # the legacy finance ledger is no longer written
 
 
 @pytest.mark.django_db
@@ -222,7 +225,7 @@ def test_refund_reverses_payment_and_ledger(
     _grant(
         user, "invoices.view", "invoices.create", "invoices.issue",
         "invoice_lines.view", "invoice_lines.create", "payments.create",
-        "refunds.view", "refunds.create", "ledger_entries.view",
+        "refunds.view", "refunds.create", "accounting_reports.view",
     )
     _login(api_client, "a@example.com", "s3cret-pass!")
 
@@ -246,10 +249,10 @@ def test_refund_reverses_payment_and_ledger(
     invoice_after_refund = api_client.get(f"/api/v1/invoices/{invoice_public_id}")
     assert invoice_after_refund.json()["data"]["status"] == "partially_paid"
 
-    ledger = api_client.get("/api/v1/ledger-entries?ref_type=refund")
-    entries = ledger.json()["data"]["results"]
-    assert len(entries) == 2
-    assert {e["account"] for e in entries} == {"accounts_receivable", "cash"}
+    balances = {r["code"]: r["balance_minor"] for r in _trial_balance(api_client)["rows"]}
+    # invoice 500k, paid 500k in cash, 200k refunded: 200k owed again, 300k cash kept
+    assert balances == {"fees_receivable": 200_000, "cash_on_hand": 300_000, "tuition_revenue": -500_000}
+    assert _trial_balance(api_client)["is_balanced"] is True
 
     over_refund = api_client.post(
         "/api/v1/refunds",
@@ -301,3 +304,91 @@ def test_ledger_entry_is_append_only_at_db_level(organization, school_factory):
         with transaction.atomic():
             with connection.cursor() as cursor:
                 cursor.execute("DELETE FROM finance_ledger_entry WHERE id = %s", [entry.id])
+
+
+# --- posting through the accounting ledger ----------------------------------
+
+
+@pytest.fixture
+def finance_user(api_client, organization, user_factory):
+    user = user_factory(organization=organization, email="fin@example.com", password="s3cret-pass!")
+    _grant(
+        user, "invoices.view", "invoices.create", "invoices.issue", "invoices.update", "invoices.cancel",
+        "invoice_lines.view", "invoice_lines.create", "payments.create", "payments.view",
+        "refunds.view", "refunds.create", "accounting_reports.view", "accounting_periods.manage",
+        "journals.view",
+    )
+    _login(api_client, "fin@example.com", "s3cret-pass!")
+    return user
+
+
+def _balances(api_client):
+    return {r["code"]: r["balance_minor"] for r in _trial_balance(api_client)["rows"]}
+
+
+@pytest.mark.django_db
+def test_non_cash_payment_lands_in_the_bank_account(
+    api_client, finance_user, finance_fixture_set, fee_structure_factory, fee_item_factory,
+):
+    invoice = _issued_invoice(api_client, finance_fixture_set, fee_structure_factory, fee_item_factory)
+    pay = api_client.post(
+        "/api/v1/payments",
+        {"invoice": invoice, "reference": "TRF-1", "amount_minor": 500_000, "method": "bank_transfer"},
+        format="json",
+    )
+    assert pay.status_code == 201
+    assert _balances(api_client) == {"fees_receivable": 0, "bank_main": 500_000, "tuition_revenue": -500_000}
+
+
+@pytest.mark.django_db
+def test_cancelling_an_issued_invoice_reverses_its_journal(
+    api_client, finance_user, finance_fixture_set, fee_structure_factory, fee_item_factory,
+):
+    from apps.accounting.models import JournalEntry
+
+    invoice = _issued_invoice(api_client, finance_fixture_set, fee_structure_factory, fee_item_factory)
+    cancel = api_client.post(f"/api/v1/invoices/{invoice}/cancel")
+    assert cancel.status_code == 200, cancel.content
+    assert set(_balances(api_client).values()) == {0}
+    reversal = JournalEntry.all_tenants.get(source_type="reversal")
+    assert reversal.reversal_of.source_event == "invoice.issued"
+
+
+@pytest.mark.django_db
+def test_every_finance_line_carries_the_school_dimension(
+    api_client, finance_user, finance_fixture_set, fee_structure_factory, fee_item_factory,
+):
+    from apps.accounting.models import LedgerEntry as AccountingLine
+
+    _issued_invoice(api_client, finance_fixture_set, fee_structure_factory, fee_item_factory)
+    lines = list(AccountingLine.all_tenants.all())
+    assert lines and all(line.school_id == finance_fixture_set["school"].id for line in lines)
+
+
+@pytest.mark.django_db
+def test_closed_period_blocks_issuing_with_409_and_leaves_the_invoice_a_draft(
+    api_client, finance_user, finance_fixture_set, fee_structure_factory, fee_item_factory,
+):
+    from datetime import date
+
+    year = date.today().year
+    periods = api_client.post("/api/v1/accounting/periods/generate", {"fiscal_year": year}, format="json")
+    assert periods.status_code == 201, periods.content
+    for p in periods.json()["data"]["results"]:
+        api_client.post(f"/api/v1/accounting/periods/{p['public_id']}/close", {}, format="json")
+
+    term = finance_fixture_set["term"]
+    fee_structure = fee_structure_factory(term=term)
+    fee_item_factory(fee_structure=fee_structure, name="Tuition", amount_minor=100_000)
+    created = api_client.post(
+        "/api/v1/invoices",
+        {"student": str(finance_fixture_set["student"].public_id), "term": str(term.public_id),
+         "invoice_number": "INV-LOCK"},
+        format="json",
+    ).json()["data"]["public_id"]
+    api_client.post("/api/v1/invoice-lines",
+                    {"invoice": created, "description": "Tuition", "unit_amount_minor": 100_000}, format="json")
+
+    issue = api_client.post(f"/api/v1/invoices/{created}/issue")
+    assert issue.status_code == 409
+    assert api_client.get(f"/api/v1/invoices/{created}").json()["data"]["status"] == "draft"

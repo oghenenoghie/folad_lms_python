@@ -67,18 +67,7 @@ def issue_invoice(*, invoice: Invoice, actor) -> Invoice:
     if invoice.total_minor <= 0:
         raise InvalidInvoiceState("cannot issue an invoice with no lines")
     with transaction.atomic():
-        ledger_service.post_double_entry(
-            organization=invoice.organization,
-            school=invoice.school,
-            currency_code=invoice.currency_code,
-            debit_account=ledger_service.ACCOUNT_ACCOUNTS_RECEIVABLE,
-            credit_account=ledger_service.ACCOUNT_REVENUE,
-            amount_minor=invoice.total_minor,
-            ref_type="invoice",
-            ref_id=invoice.id,
-            description=f"Invoice {invoice.invoice_number} issued",
-            actor=actor,
-        )
+        ledger_service.post_invoice_issued(invoice=invoice, actor=actor)
         invoice.status = "issued"
         invoice.issued_at = timezone.now()
         invoice.updated_by = actor
@@ -93,18 +82,7 @@ def cancel_invoice(*, invoice: Invoice, actor) -> Invoice:
         )
     with transaction.atomic():
         if invoice.status == "issued":
-            ledger_service.post_double_entry(
-                organization=invoice.organization,
-                school=invoice.school,
-                currency_code=invoice.currency_code,
-                debit_account=ledger_service.ACCOUNT_REVENUE,
-                credit_account=ledger_service.ACCOUNT_ACCOUNTS_RECEIVABLE,
-                amount_minor=invoice.total_minor,
-                ref_type="invoice",
-                ref_id=invoice.id,
-                description=f"Invoice {invoice.invoice_number} cancelled",
-                actor=actor,
-            )
+            ledger_service.post_invoice_cancelled(invoice=invoice, actor=actor)
         invoice.status = "cancelled"
         invoice.updated_by = actor
         invoice.save(update_fields=["status", "updated_by", "updated_at"])

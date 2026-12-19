@@ -48,18 +48,7 @@ def record_payment(
             updated_by=actor,
             **fields,
         )
-        ledger_service.post_double_entry(
-            organization=invoice.organization,
-            school=invoice.school,
-            currency_code=invoice.currency_code,
-            debit_account=ledger_service.ACCOUNT_CASH,
-            credit_account=ledger_service.ACCOUNT_ACCOUNTS_RECEIVABLE,
-            amount_minor=amount_minor,
-            ref_type="payment",
-            ref_id=payment.id,
-            description=f"Payment {reference} against invoice {invoice.invoice_number}",
-            actor=actor,
-        )
+        ledger_service.post_payment(payment=payment, invoice=invoice, actor=actor)
 
         invoice.status = "paid" if amount_minor >= outstanding else "partially_paid"
         invoice.updated_by = actor

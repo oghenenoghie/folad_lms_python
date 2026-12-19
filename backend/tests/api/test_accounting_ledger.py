@@ -2,10 +2,14 @@ import uuid
 from datetime import date
 
 import pytest
-from django.db import DatabaseError, connection, transaction
-
 from apps.accounting.domain.posting_rules import PostingLine
-from apps.accounting.models import AccountingPeriod, ChartAccount, JournalEntry, LedgerEntry, PostingAccountMapping
+from apps.accounting.models import (
+    AccountingPeriod,
+    ChartAccount,
+    JournalEntry,
+    LedgerEntry,
+    PostingAccountMapping,
+)
 from apps.accounting.services import (
     chart_service,
     mapping_service,
@@ -20,6 +24,7 @@ from apps.accounting.services.errors import (
     PeriodLockedError,
 )
 from apps.tenancy.context import TenantContextError, activate_organization
+from django.db import DatabaseError, connection, transaction
 
 postgres_only = pytest.mark.skipif(connection.vendor != "postgresql", reason="Postgres-only guarantee")
 D = date(2026, 1, 15)

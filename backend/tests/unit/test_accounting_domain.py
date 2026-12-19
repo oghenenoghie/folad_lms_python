@@ -1,5 +1,4 @@
 import pytest
-
 from apps.accounting.domain.chart_template import (
     CHART_TEMPLATE,
     DEFAULT_ROLE_CODES,

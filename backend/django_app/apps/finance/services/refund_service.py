@@ -40,19 +40,7 @@ def issue_refund(*, payment: Payment, actor, amount_minor: int, reason: str = ""
             created_by=actor,
             updated_by=actor,
         )
-        # Mirror image of the payment's own post (debit/credit swapped).
-        ledger_service.post_double_entry(
-            organization=payment.organization,
-            school=payment.school,
-            currency_code=payment.currency_code,
-            debit_account=ledger_service.ACCOUNT_ACCOUNTS_RECEIVABLE,
-            credit_account=ledger_service.ACCOUNT_CASH,
-            amount_minor=amount_minor,
-            ref_type="refund",
-            ref_id=refund.id,
-            description=f"Refund against payment {payment.reference}",
-            actor=actor,
-        )
+        ledger_service.post_refund(refund=refund, payment=payment, actor=actor)
 
         invoice = payment.invoice
         paid_net = invoice_service.amount_paid_net_minor(invoice)
