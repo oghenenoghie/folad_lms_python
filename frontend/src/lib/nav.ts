@@ -9,6 +9,8 @@ import {
   GraduationCap,
   HeartHandshake,
   LayoutDashboard,
+  Package,
+  Receipt,
   Shield,
 } from "lucide-react";
 
@@ -52,7 +54,11 @@ export const NAV_SECTIONS: NavSection[] = [
   },
   {
     heading: "Finance",
-    items: [{ label: "Accounting", icon: BookOpen, href: "/accounting", enabled: true }],
+    items: [
+      { label: "Fees & invoices", icon: Receipt, href: "/finance", enabled: true },
+      { label: "Inventory & purchases", icon: Package, href: "/inventory", enabled: true },
+      { label: "Accounting", icon: BookOpen, href: "/accounting", enabled: true },
+    ],
   },
   {
     heading: "Administration",

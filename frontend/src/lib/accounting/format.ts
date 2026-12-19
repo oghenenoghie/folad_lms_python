@@ -56,3 +56,9 @@ export function formatDate(iso: string): string {
     timeZone: "UTC",
   });
 }
+
+/** 123450 -> "1234.50", for filling an edit form. Integer maths only. */
+export function minorToInput(minor: number): string {
+  const abs = Math.abs(minor);
+  return `${minor < 0 ? "-" : ""}${Math.floor(abs / 100)}.${String(abs % 100).padStart(2, "0")}`;
+}
