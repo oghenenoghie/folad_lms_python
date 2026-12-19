@@ -14,27 +14,32 @@ from apps.core.generics import TenantListCreateAPIView, TenantRetrieveUpdateDest
 from apps.core.responses import envelope, error_envelope
 from apps.schools.models import Department, School
 
-from .models import AccountingPeriod, ChartAccount, JournalEntry
+from .models import AccountingPeriod, ChartAccount, JournalDraft, JournalEntry
 from .serializers import (
     AccountingPeriodSerializer,
     ChartAccountCreateSerializer,
     ChartAccountSerializer,
     ChartAccountUpdateSerializer,
+    CloseFiscalYearSerializer,
     GeneratePeriodsSerializer,
     JournalDetailSerializer,
+    JournalDraftSerializer,
     JournalListSerializer,
     ManualJournalSerializer,
     MappingUpdateSerializer,
+    RejectDraftSerializer,
     ReopenPeriodSerializer,
     ReverseJournalSerializer,
     SeedChartSerializer,
 )
 from .services import (
     chart_service,
+    draft_service,
     mapping_service,
     period_service,
     posting_service,
     report_service,
+    year_end_service,
 )
 from .services.errors import AccountingError, DuplicatePostingError, PeriodLockedError
 
@@ -428,3 +433,191 @@ class TrialBalanceView(APIView):
                 "is_balanced": report.is_balanced,
             }
         )
+
+
+def _scoped_school_id(request):
+    """(school_id, error_response). school_id is None when no filter is asked for."""
+    raw = request.query_params.get("school_id")
+    if not raw:
+        return None, None
+    school, missing = _get_or_404(School.objects, raw, "school")
+    return (school.id if school else None), missing
+
+
+def _statement_lines(lines):
+    return [
+        {
+            "account": line.account_public_id,
+            "code": line.code,
+            "account_number": line.account_number,
+            "name": line.name,
+            "category": line.category,
+            "amount_minor": line.amount_minor,
+        }
+        for line in lines
+    ]
+
+
+class IncomeStatementView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("accounting_reports.view")]
+
+    def get(self, request):
+        date_from = _query_date(request, "date_from")
+        date_to = _query_date(request, "date_to")
+        if date_from is None or date_to is None:
+            raise ValidationError({"date_from": ["date_from and date_to are both required"]})
+        if date_from > date_to:
+            raise ValidationError({"date_from": ["date_from must not be after date_to"]})
+        school_id, missing = _scoped_school_id(request)
+        if missing:
+            return missing
+        report = report_service.income_statement(
+            organization=request.user.organization, date_from=date_from, date_to=date_to, school_id=school_id
+        )
+        return envelope(
+            {
+                "date_from": report["date_from"],
+                "date_to": report["date_to"],
+                "currency_code": request.user.organization.currency_code,
+                "revenue": _statement_lines(report["revenue"]),
+                "expenses": _statement_lines(report["expenses"]),
+                "total_revenue_minor": report["total_revenue_minor"],
+                "total_expenses_minor": report["total_expenses_minor"],
+                "net_income_minor": report["net_income_minor"],
+            }
+        )
+
+
+class BalanceSheetView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("accounting_reports.view")]
+
+    def get(self, request):
+        as_of = _query_date(request, "as_of")
+        if as_of is None:
+            raise ValidationError({"as_of": ["as_of is required"]})
+        school_id, missing = _scoped_school_id(request)
+        if missing:
+            return missing
+        report = report_service.balance_sheet(
+            organization=request.user.organization, as_of=as_of, school_id=school_id
+        )
+        return envelope(
+            {
+                "as_of": report["as_of"],
+                "currency_code": request.user.organization.currency_code,
+                "assets": _statement_lines(report["assets"]),
+                "liabilities": _statement_lines(report["liabilities"]),
+                "equity": _statement_lines(report["equity"]),
+                "current_earnings_minor": report["current_earnings_minor"],
+                "total_assets_minor": report["total_assets_minor"],
+                "total_liabilities_minor": report["total_liabilities_minor"],
+                "total_equity_minor": report["total_equity_minor"],
+                "is_balanced": report["is_balanced"],
+            }
+        )
+
+
+# --- maker-checker drafts ----------------------------------------------------
+
+
+class JournalDraftListCreateView(APIView):
+    def get_permissions(self):
+        if self.request.method == "POST":
+            code = "journals.draft"
+        else:
+            code = "journals.view"
+        return [IsAuthenticated(), require_permission(code)()]
+
+    def get(self, request):
+        qs = JournalDraft.objects.select_related("created_by", "decided_by", "journal")
+        if request.query_params.get("status"):
+            qs = qs.filter(status=request.query_params["status"])
+        return envelope({"results": JournalDraftSerializer(qs[:200], many=True).data})
+
+    def post(self, request):
+        serializer = ManualJournalSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        try:
+            draft = draft_service.submit_draft(
+                organization=request.user.organization,
+                entry_date=data["entry_date"],
+                source_type=data["source_type"],
+                description=data["description"],
+                reference=data["reference"],
+                lines=data["lines"],
+                actor=request.user,
+            )
+        except AccountingError as exc:
+            return _failure(exc)
+        return envelope(JournalDraftSerializer(draft).data, message="draft submitted for approval", status=201)
+
+
+class JournalDraftDetailView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("journals.view")]
+
+    def get(self, request, public_id):
+        draft, missing = _get_or_404(JournalDraft.objects, public_id, "draft")
+        if missing:
+            return missing
+        return envelope(JournalDraftSerializer(draft).data)
+
+
+class JournalDraftApproveView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("journals.approve")]
+
+    def post(self, request, public_id):
+        draft, missing = _get_or_404(JournalDraft.objects, public_id, "draft")
+        if missing:
+            return missing
+        try:
+            journal = draft_service.approve_draft(
+                organization=request.user.organization, draft=draft, actor=request.user
+            )
+        except AccountingError as exc:
+            return _failure(exc)
+        detail = _journal_queryset().prefetch_related("lines__account").get(pk=journal.pk)
+        return envelope(JournalDetailSerializer(detail).data, message="draft approved and posted", status=201)
+
+
+class JournalDraftRejectView(APIView):
+    """Reject needs journals.approve, so an author who lacks it cannot
+    withdraw their own draft; that is deliberate: withdrawal is a decision
+    on the record too."""
+
+    permission_classes = [IsAuthenticated, require_permission("journals.approve")]
+
+    def post(self, request, public_id):
+        draft, missing = _get_or_404(JournalDraft.objects, public_id, "draft")
+        if missing:
+            return missing
+        serializer = RejectDraftSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            draft = draft_service.reject_draft(
+                organization=request.user.organization,
+                draft=draft,
+                actor=request.user,
+                reason=serializer.validated_data["reason"],
+            )
+        except AccountingError as exc:
+            return _failure(exc)
+        return envelope(JournalDraftSerializer(draft).data, message="draft rejected")
+
+
+class FiscalYearCloseView(APIView):
+    permission_classes = [IsAuthenticated, require_permission("accounting_periods.manage")]
+
+    def post(self, request):
+        serializer = CloseFiscalYearSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        try:
+            journal = year_end_service.close_fiscal_year(
+                organization=request.user.organization,
+                fiscal_year=serializer.validated_data["fiscal_year"],
+                actor=request.user,
+            )
+        except AccountingError as exc:
+            return _failure(exc)
+        detail = _journal_queryset().prefetch_related("lines__account").get(pk=journal.pk)
+        return envelope(JournalDetailSerializer(detail).data, message="fiscal year closed", status=201)

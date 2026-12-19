@@ -12,10 +12,13 @@ ledger rows itself.
 | Chart of accounts, role mappings, periods, posting, reversal, trial balance, account ledger | Built, covered by tests (Postgres) |
 | DB guarantees: append-only, balanced journals, same-tenant lines, RLS | Built; each trigger mutation-tested (removing it fails a test) |
 | REST API (`/api/v1/accounting/...`) | Built, RBAC + tenant isolation tested |
-| Finance invoice, payment, refund posting | Wired and tested (see below). Discounts, scholarships, credits, gateway settlement, bad debt: builders exist, **not wired** |
+| Finance invoice (incl. line discounts), payment, refund posting | Wired and tested (see below). Student credits, bad-debt write-off, gateway settlement: builders exist, **not wired** |
+| Income statement, balance sheet | Built, tested (balance equation checked at several dates, per-school filter) |
+| Maker-checker for manual journals | Built, tested; self-approval refused in the service and by a DB CHECK |
+| Year-end close | Built, tested (once per fiscal year, per-school dimensions kept) |
 | Default chart of accounts | **Unreviewed by an accountant** (API flags `pending_accountant_review`) |
 | VAT / WHT accounts | **Not seeded**: tax treatment of school fees is unverified |
-| Maker-checker manual journals, balance sheet, income statement, year-end close, bank reconciliation | **Not built** |
+| Bank reconciliation, fixed assets, payroll import | **Not built** |
 
 ## Design
 
@@ -60,8 +63,22 @@ ledger rows itself.
 | GET | `accounting/journals/<id>` | `journals.view` |
 | POST | `accounting/journals/<id>/reverse` | `journals.reverse` |
 | GET | `accounting/reports/trial-balance?as_of&school_id` | `accounting_reports.view` |
+| GET | `accounting/reports/income-statement?date_from&date_to&school_id` (both dates required) | `accounting_reports.view` |
+| GET | `accounting/reports/balance-sheet?as_of&school_id` (`as_of` required) | `accounting_reports.view` |
+| GET/POST | `accounting/journal-drafts` | `journals.view` / `journals.draft` |
+| GET | `accounting/journal-drafts/<id>` | `journals.view` |
+| POST | `accounting/journal-drafts/<id>/approve`, `/reject` (reject needs `reason`) | `journals.approve` |
+| POST | `accounting/periods/close-year` (`fiscal_year`) | `accounting_periods.manage` |
 
 Errors: rule violation 400; closed period or duplicate posting 409; unknown id 404.
+
+### Statements, approvals and year-end
+
+- **Sign convention.** The trial balance returns raw `debit - credit`. The income statement and balance sheet return each section in its natural sign (revenue, liabilities and equity positive when credit-balanced), so the numbers can be shown as they are.
+- **Balance sheet before a close.** Revenue and expense accounts are not zero until a year-end close, so their running net is shown as `current_earnings_minor` inside equity. `is_balanced` therefore holds at every date, closed or not.
+- **Income statement and closing entries.** Journals of source `year_end_close` are excluded, so a closed year still reports what it earned.
+- **Maker-checker.** Manual journals can go in as a draft (`journals.draft`); only a *different* user holding `journals.approve` can approve it, which posts the real journal (authored as the maker, `source_event` `journal_draft.approved`). The period, accounts and dimensions are re-checked at approval. `journals.post` still posts directly, so **grant `journals.post` only to people allowed to bypass approval**. Rejecting needs `journals.approve` and a reason.
+- **Year-end close.** `close-year` needs the fiscal year's periods to exist and its **last period to still be open**, dates the journal on that period's last day, zeroes every revenue and expense account (per school and department) into the `RETAINED_EARNINGS` role account, and can run once per year. Close the periods afterwards. To redo a close, reverse the closing journal and correct by hand.
 
 ## Finance posts through this ledger
 
@@ -70,7 +87,7 @@ helper `finance/services/ledger_service.py` posts one journal per event:
 
 | Event | Journal (source_type / source_event) |
 |---|---|
-| Invoice issued | Dr fees receivable / Cr tuition revenue (`fee_invoice` / `invoice.issued`) |
+| Invoice issued | Dr fees receivable (net) / Cr tuition revenue (gross); with line discounts also Dr discounts and scholarships (`fee_invoice` / `invoice.issued`) |
 | Invoice cancelled | `reverse_journal` of the issue journal |
 | Payment | Dr cash on hand (method `cash`) or main bank (any other method) / Cr fees receivable (`fee_payment` / `payment.recorded`) |
 | Refund | Dr fees receivable / Cr cash or bank (`fee_refund` / `refund.completed`) |
@@ -84,12 +101,12 @@ finance endpoints return 409 and the whole transaction rolls back.
 Known limits of the cutover:
 - `finance_ledger_entry` and `/ledger-entries` are kept as read-only history; nothing writes to them.
 - Nothing was backfilled. An invoice issued before the cutover has no journal here, so cancelling it posts nothing, and payments or refunds against it post only their own side (fees receivable can show a credit balance until those invoices are settled). Backfill needs an accountant to confirm opening balances.
-- All revenue goes to the tuition account. Splitting by fee category, discounts and scholarships, and student credits (overpayment is rejected by finance today) are not wired.
+- All revenue goes to the tuition account. Splitting by fee category and student credits (overpayment is rejected by finance today) are not wired. Discounts are posted as contra-revenue from the discount already applied to each invoice line; a scholarship reaches the ledger only through the discount it applies to an invoice line.
 - Payments post on `paid_at`, refunds on `processed_at`, issue and cancel on today's date.
 
 
 ## Permissions
 
-Seeded in accounting migration `0003`; no role is granted them by default. Finance
+Seeded in accounting migrations `0003` and `0007` (`journals.draft`, `journals.approve`); no role is granted them by default. Finance
 users who need the trial balance or journals need `accounting_reports.view` and
 `journals.view` assigned explicitly.

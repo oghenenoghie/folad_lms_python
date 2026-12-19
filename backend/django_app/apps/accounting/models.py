@@ -137,6 +137,7 @@ class JournalSource(models.TextChoices):
     FEE_PAYMENT = "fee_payment", "Fee payment"
     FEE_REFUND = "fee_refund", "Fee refund"
     FEE_DISCOUNT = "fee_discount", "Discount or scholarship"
+    YEAR_END_CLOSE = "year_end_close", "Year-end close"
     CREDIT_APPLICATION = "credit_application", "Student credit applied"
     BAD_DEBT_WRITEOFF = "bad_debt_writeoff", "Bad debt write-off"
     GATEWAY_SETTLEMENT = "gateway_settlement", "Payment gateway settlement"
@@ -242,6 +243,62 @@ class LedgerEntry(UUIDPublicIdModel):
         ]
 
 
+class JournalDraft(BaseModel):
+    """A manual journal waiting for a second person (maker-checker).
+
+    The ledger is append-only, so a journal that might still be rejected
+    cannot live there. It lives here, as editable-until-decided data, and
+    only `draft_service.approve_draft` turns it into a real journal. The
+    checker must not be the maker; that is enforced in the service and again
+    by `ck_draft_checker_not_maker`. `lines` holds the validated payload:
+    account codes plus school/department public ids, resolved again at
+    approval so a draft cannot outlive the chart it was written against."""
+
+    class Status(models.TextChoices):
+        PENDING = "pending", "Pending approval"
+        APPROVED = "approved", "Approved and posted"
+        REJECTED = "rejected", "Rejected or withdrawn"
+
+    organization = models.ForeignKey("tenancy.Organization", on_delete=models.PROTECT, related_name="+")
+    entry_date = models.DateField()
+    source_type = models.CharField(max_length=32, choices=JournalSource.choices, default=JournalSource.MANUAL)
+    reference = models.CharField(max_length=255, blank=True, default="")
+    description = models.CharField(max_length=500)
+    lines = models.JSONField()
+    status = models.CharField(max_length=16, choices=Status.choices, default=Status.PENDING)
+    decided_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=500, blank=True, default="")
+    journal = models.OneToOneField(
+        JournalEntry, null=True, blank=True, on_delete=models.PROTECT, related_name="draft"
+    )
+
+    objects = TenantManager()
+    all_tenants = models.Manager()
+
+    class Meta:
+        db_table = "accounting_journal_draft"
+        ordering = ["-created_at", "-id"]
+        constraints = [
+            models.CheckConstraint(
+                condition=~models.Q(status="approved")
+                | (models.Q(journal__isnull=False) & models.Q(decided_by__isnull=False)),
+                name="ck_draft_approved_has_journal",
+            ),
+            models.CheckConstraint(
+                condition=~models.Q(status="approved") | ~models.Q(decided_by=models.F("created_by")),
+                name="ck_draft_checker_not_maker",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(status="pending") | models.Q(decided_at__isnull=False),
+                name="ck_draft_decided_has_time",
+            ),
+        ]
+        indexes = [models.Index(fields=["organization", "status"], name="ix_draft_org_status")]
+
+
 __all__ = [
     "AccountType",
     "ChartAccount",
@@ -250,4 +307,5 @@ __all__ = [
     "JournalSource",
     "JournalEntry",
     "LedgerEntry",
+    "JournalDraft",
 ]

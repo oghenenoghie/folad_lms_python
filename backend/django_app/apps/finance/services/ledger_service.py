@@ -33,6 +33,7 @@ ROLE_REVENUE = "TUITION_REVENUE"
 ROLE_CASH = "CASH_ON_HAND"
 ROLE_BANK = "BANK_DEFAULT"
 ROLE_CREDITS = "STUDENT_CREDITS"
+ROLE_DISCOUNTS = "DISCOUNTS_SCHOLARSHIPS"
 
 EVENT_INVOICE_ISSUED = "invoice.issued"
 EVENT_INVOICE_CANCELLED = "invoice.cancelled"
@@ -79,12 +80,25 @@ def _post(*, organization, actor, entry_date, source_type, source_id, source_eve
 
 def post_invoice_issued(*, invoice, actor) -> JournalEntry:
     _ensure_books(invoice.organization, actor)
-    lines = build_fee_invoice_postings(
-        receivable_account=_code(invoice.organization, ROLE_RECEIVABLE),
-        items=[FeeInvoiceItem(_code(invoice.organization, ROLE_REVENUE), invoice.total_minor)],
-        school_id=invoice.school_id,
-        description=f"Invoice {invoice.invoice_number} issued",
+    # The invoice total is net of line discounts. Revenue is booked at the
+    # gross price and the discounts as their own debit, so a school can see
+    # what it gave away. Only the discount_amount_minor stored on each live
+    # line is used; nothing is recomputed here.
+    discount_total = sum(
+        line.discount_amount_minor for line in invoice.lines.filter(deleted_at__isnull=True)
     )
+    revenue_account = _code(invoice.organization, ROLE_REVENUE)
+    try:
+        lines = build_fee_invoice_postings(
+            receivable_account=_code(invoice.organization, ROLE_RECEIVABLE),
+            items=[FeeInvoiceItem(revenue_account, invoice.total_minor + discount_total)],
+            school_id=invoice.school_id,
+            description=f"Invoice {invoice.invoice_number} issued",
+            discount_account=_code(invoice.organization, ROLE_DISCOUNTS) if discount_total else None,
+            discount_minor=discount_total,
+        )
+    except ValueError as exc:  # builder refuses a malformed total rather than posting it
+        raise LedgerPostingError(str(exc)) from exc
     return _post(
         organization=invoice.organization, actor=actor, entry_date=timezone.localdate(),
         source_type=JournalSource.FEE_INVOICE, source_id=invoice.public_id,
