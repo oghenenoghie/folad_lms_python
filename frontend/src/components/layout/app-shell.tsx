@@ -23,7 +23,7 @@ export function AppShell({
 
   return (
     <div className="flex min-h-screen">
-      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r bg-background lg:block">
+      <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 border-r bg-background lg:block print:hidden">
         <SidebarNav />
       </aside>
 
@@ -34,8 +34,8 @@ export function AppShell({
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-h-screen w-full min-w-0 flex-col lg:pl-64">
-        <header className="sticky top-0 z-20 flex h-16 items-center gap-3 border-b bg-background/80 px-4 backdrop-blur">
+      <div className="flex min-h-screen w-full min-w-0 flex-col lg:pl-64 print:pl-0">
+        <header className="sticky top-0 z-20 flex h-16 print:hidden items-center gap-3 border-b bg-background/80 px-4 backdrop-blur">
           <Button
             type="button"
             variant="ghost"

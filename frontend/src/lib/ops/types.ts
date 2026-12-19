@@ -30,6 +30,7 @@ export type Invoice = {
   status: "draft" | "issued" | "partially_paid" | "paid" | "cancelled";
   due_date: string | null;
   issued_at: string | null;
+  verification_token: string | null;
 };
 export type InvoiceLine = {
   public_id: string;

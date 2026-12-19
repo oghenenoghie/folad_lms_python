@@ -307,12 +307,15 @@ REST_FRAMEWORK = {
     # lookup in the API (see apps.report_cards.views.ReportCardVerifyView) —
     # verification_code itself is unguessable (192 bits), so this rate
     # limits scraping/abuse rather than defending against brute force.
-    "DEFAULT_THROTTLE_RATES": {"report_card_verify": "30/min"},
+    "DEFAULT_THROTTLE_RATES": {"report_card_verify": "30/min", "invoice_verify": "30/min"},
 }
 
 # --- JWT access/refresh TTLs + signing key ---
 JWT_ACCESS_TOKEN_TTL = timedelta(minutes=env.int("JWT_ACCESS_TOKEN_TTL_MIN", default=15))
 JWT_REFRESH_TOKEN_TTL = timedelta(days=env.int("JWT_REFRESH_TOKEN_TTL_DAYS", default=7))
+# Signs invoice QR verification tokens. Set it explicitly in production and never
+# rotate it casually: rotating invalidates every QR code already printed.
+INVOICE_VERIFY_KEY = env("INVOICE_VERIFY_KEY", default=SECRET_KEY)
 JWT_SECRET_KEY = env("JWT_SECRET_KEY", default=None)  # falls back to SECRET_KEY if unset
 
 # --- Login lockout ---

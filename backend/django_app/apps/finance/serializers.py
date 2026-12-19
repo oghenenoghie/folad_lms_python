@@ -62,12 +62,19 @@ class InvoiceSerializer(serializers.ModelSerializer):
     term = PublicIdRelatedField(queryset=Term.objects)
     school = PublicIdRelatedField(read_only=True)
     academic_year = PublicIdRelatedField(read_only=True)
+    verification_token = serializers.SerializerMethodField()
+
+    def get_verification_token(self, obj):
+        # Only an issued invoice has a signed QR token; a draft can still change.
+        from .services import verification_service
+
+        return verification_service.token_for(obj)
 
     class Meta:
         model = Invoice
         fields = [
             "public_id", "school", "student", "academic_year", "term", "invoice_number",
-            "total_minor", "currency_code", "status", "due_date", "issued_at",
+            "total_minor", "currency_code", "status", "due_date", "issued_at", "verification_token",
         ]
         read_only_fields = ["total_minor", "currency_code", "status", "issued_at"]
         validators = []

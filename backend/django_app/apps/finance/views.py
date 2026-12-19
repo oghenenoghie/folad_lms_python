@@ -9,7 +9,8 @@ edit or delete of the original row (§18's "refunds as reversals").
 LedgerEntry and Receipt are read-only everywhere — both are written only by
 the services/tasks above, never directly by a client.
 """
-from rest_framework.permissions import IsAuthenticated
+from rest_framework.permissions import AllowAny, IsAuthenticated
+from rest_framework.throttling import AnonRateThrottle
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import require_permission
@@ -45,6 +46,7 @@ from .serializers import (
     RefundSerializer,
     ScholarshipSerializer,
 )
+from .services import verification_service
 from .services import (
     discount_service,
     fee_item_service,
@@ -519,3 +521,41 @@ class LedgerEntryListView(TenantListAPIView):
 
     def get_permissions(self):
         return [IsAuthenticated(), require_permission("ledger_entries.view")()]
+
+
+class InvoiceVerifyThrottle(AnonRateThrottle):
+    scope = "invoice_verify"
+
+
+def _masked(name: str) -> str:
+    return (name[:1] + ".") if name else ""
+
+
+class InvoiceVerifyView(APIView):
+    """Public QR verification. No auth by design: anyone holding a printed
+    invoice can confirm it is genuine and unaltered. Returns only what a
+    recipient needs (number, school, amount, status, dates) and the student's
+    initials, never their full name, so a leaked QR exposes little."""
+
+    permission_classes = [AllowAny]
+    throttle_classes = [InvoiceVerifyThrottle]
+
+    def get(self, request, token):
+        result, invoice = verification_service.verify(token)
+        if result == "unknown":
+            return error_envelope("No invoice found for this code", status=404)
+        if result == "altered":
+            return error_envelope("This invoice does not match the original that was issued", status=409)
+        return envelope(
+            {
+                "authentic": True,
+                "invoice_number": invoice.invoice_number,
+                "school_name": invoice.school.name,
+                "student_initials": f"{_masked(invoice.student.first_name)} {_masked(invoice.student.last_name)}".strip(),
+                "total_minor": invoice.total_minor,
+                "currency_code": invoice.currency_code,
+                "status": invoice.status,
+                "issued_at": invoice.issued_at,
+                "due_date": invoice.due_date,
+            }
+        )

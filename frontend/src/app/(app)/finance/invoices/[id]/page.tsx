@@ -1,6 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
+import { headers } from "next/headers";
+import { InvoiceQr } from "@/components/finance/invoice-qr";
 import { Badge } from "@/components/ui/badge";
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { ActionButton } from "@/components/cbt/action-button";
@@ -43,6 +45,14 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
   const discountRefs = (discounts ?? []).filter((d) => d.is_active).map((d) => ({ value: d.public_id, label: d.name }));
   const discountName = new Map((discounts ?? []).map((d) => [d.public_id, d.name]));
   const term = lk.terms.get(inv.term);
+  let verifyUrl: string | null = null;
+  if (inv.verification_token) {
+    const h = await headers();
+    const host = h.get("x-forwarded-host") ?? h.get("host");
+    const proto = h.get("x-forwarded-proto") ?? (host?.startsWith("localhost") ? "http" : "https");
+    const base = process.env.APP_PUBLIC_URL?.replace(/\/$/, "") ?? `${proto}://${host}`;
+    verifyUrl = `${base}/verify/invoice/${inv.verification_token}`;
+  }
 
   return (
     <div className="space-y-8">
@@ -153,8 +163,10 @@ export default async function InvoicePage({ params }: { params: Promise<{ id: st
         )}
       </section>
 
+      {verifyUrl && <InvoiceQr url={verifyUrl} invoiceNumber={inv.invoice_number} />}
+
       {!draft && (
-        <section className="space-y-3">
+        <section className="space-y-3 print:hidden">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h3 className="font-medium">Payments</h3>
             {canPay && (
