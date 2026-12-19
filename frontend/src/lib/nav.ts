@@ -1,5 +1,6 @@
 import type { LucideIcon } from "lucide-react";
 import {
+  BookOpen,
   Briefcase,
   ClipboardList,
   FileQuestion,
@@ -8,6 +9,8 @@ import {
   GraduationCap,
   HeartHandshake,
   LayoutDashboard,
+  Package,
+  Receipt,
   Shield,
 } from "lucide-react";
 
@@ -47,6 +50,14 @@ export const NAV_SECTIONS: NavSection[] = [
       { label: "My exams", icon: MonitorCheck, href: "/exams", enabled: true },
       { label: "CBT exams", icon: ClipboardList, href: "/cbt/exams", enabled: true },
       { label: "Question bank", icon: FileQuestion, href: "/cbt/questions", enabled: true },
+    ],
+  },
+  {
+    heading: "Finance",
+    items: [
+      { label: "Fees & invoices", icon: Receipt, href: "/finance", enabled: true },
+      { label: "Inventory & purchases", icon: Package, href: "/inventory", enabled: true },
+      { label: "Accounting", icon: BookOpen, href: "/accounting", enabled: true },
     ],
   },
   {
