@@ -12,8 +12,10 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.views import APIView
 
+from apps.accounts.portal import require_own_student
 from apps.accounts.permissions import require_permission
 from apps.core.generics import (
+    TenantAPIView,
     EnvelopeDestroyMixin,
     EnvelopeRetrieveMixin,
     TenantListAPIView,
@@ -496,12 +498,13 @@ class StudentAnswerListCreateView(TenantListCreateAPIView):
         data = dict(serializer.validated_data)
         question = data.pop("question")
         student = data.pop("student")
+        require_own_student(self.request.user, student)
         serializer.instance = student_answer_service.submit_answer(
             question=question, student=student, actor=self.request.user, **data
         )
 
 
-class StudentAnswerDetailView(EnvelopeRetrieveMixin, EnvelopeDestroyMixin, generics.GenericAPIView):
+class StudentAnswerDetailView(EnvelopeRetrieveMixin, EnvelopeDestroyMixin, TenantAPIView):
     serializer_class = StudentAnswerSerializer
     lookup_field = "public_id"
     lookup_url_kwarg = "public_id"

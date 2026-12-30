@@ -1,5 +1,6 @@
 from rest_framework import serializers
 
+from apps.accounts.portal import is_portal_user
 from apps.academics.models import ClassSubject
 from apps.core.serializers import PublicIdRelatedField
 from apps.core.storage import get_presigned_download_url
@@ -113,6 +114,13 @@ class QuestionOptionSerializer(serializers.ModelSerializer):
         model = QuestionOption
         fields = ["public_id", "question", "text", "is_correct", "sequence"]
         validators = []
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        if request is not None and is_portal_user(request.user):
+            data.pop("is_correct", None)  # the answer key is staff-only
+        return data
 
 
 class StudentAnswerSerializer(serializers.ModelSerializer):

@@ -1,8 +1,19 @@
 from django.db import IntegrityError, transaction
 from rest_framework import generics
 
+from apps.accounts.portal import scope_queryset
+
 from .pagination import EnvelopePageNumberPagination
 from .responses import envelope, error_envelope
+
+
+class TenantAPIView(generics.GenericAPIView):
+    """Base for the tenant views: list and detail lookups both pass through
+    filter_queryset, so this one hook keeps students and parents to their
+    own records."""
+
+    def filter_queryset(self, queryset):
+        return scope_queryset(self.request.user, super().filter_queryset(queryset))
 
 
 class EnvelopeListMixin:
@@ -62,7 +73,7 @@ class EnvelopeDestroyMixin:
         return envelope(message="deleted successfully")
 
 
-class TenantListCreateAPIView(EnvelopeListMixin, EnvelopeCreateMixin, generics.GenericAPIView):
+class TenantListCreateAPIView(EnvelopeListMixin, EnvelopeCreateMixin, TenantAPIView):
     pagination_class = EnvelopePageNumberPagination
 
     def get(self, request, *args, **kwargs):
@@ -73,7 +84,7 @@ class TenantListCreateAPIView(EnvelopeListMixin, EnvelopeCreateMixin, generics.G
 
 
 class TenantRetrieveUpdateDestroyAPIView(
-    EnvelopeRetrieveMixin, EnvelopeUpdateMixin, EnvelopeDestroyMixin, generics.GenericAPIView
+    EnvelopeRetrieveMixin, EnvelopeUpdateMixin, EnvelopeDestroyMixin, TenantAPIView
 ):
     lookup_field = "public_id"
     lookup_url_kwarg = "public_id"
@@ -88,7 +99,7 @@ class TenantRetrieveUpdateDestroyAPIView(
         return self.destroy(request, *args, **kwargs)
 
 
-class TenantListAPIView(EnvelopeListMixin, generics.GenericAPIView):
+class TenantListAPIView(EnvelopeListMixin, TenantAPIView):
     """Read-only list — for a resource with no client-facing create/update/
     delete, e.g. a system-generated audit trail (apps.attendance's
     AttendanceAudit)."""
@@ -99,7 +110,7 @@ class TenantListAPIView(EnvelopeListMixin, generics.GenericAPIView):
         return self.list(request, *args, **kwargs)
 
 
-class TenantRetrieveAPIView(EnvelopeRetrieveMixin, generics.GenericAPIView):
+class TenantRetrieveAPIView(EnvelopeRetrieveMixin, TenantAPIView):
     """Read-only detail — see TenantListAPIView."""
 
     lookup_field = "public_id"

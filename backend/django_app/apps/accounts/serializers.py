@@ -40,6 +40,7 @@ class UserSerializer(serializers.ModelSerializer):
             "last_name",
             "organization_id",
             "mfa_enabled",
+            "is_superuser",
             "roles",
             "student_public_id",
             "staff_public_id",

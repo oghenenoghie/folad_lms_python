@@ -10,6 +10,7 @@ from apps.tenancy.context import activate_organization
 
 from .jwt import TokenError, decode_token
 from .models import User
+from .portal import check_route
 
 
 class JWTAuthentication(BaseAuthentication):
@@ -37,6 +38,8 @@ class JWTAuthentication(BaseAuthentication):
         # The token's org claim is trusted only because we just verified the
         # signature above; it is never taken from unauthenticated client input.
         activate_organization(user.organization_id)
+        match = request._request.resolver_match
+        check_route(user, match.url_name if match else None, request.method)
         return (user, token)
 
     def authenticate_header(self, request):

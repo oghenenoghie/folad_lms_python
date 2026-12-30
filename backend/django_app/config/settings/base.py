@@ -4,6 +4,7 @@ from pathlib import Path
 
 import dj_database_url
 import environ
+from celery.schedules import crontab
 
 BASE_DIR = Path(__file__).resolve().parent.parent.parent.parent
 # `backend/django_app` — one level down from BASE_DIR (`backend/`). Templates
@@ -281,6 +282,10 @@ CELERY_TASK_DEFAULT_QUEUE = "default"
 # publication. The task is safe to run concurrently and tenant-scopes every
 # claim; no API request publishes directly to the broker.
 CELERY_BEAT_SCHEDULE = {
+    "send-fee-reminders": {
+        "task": "apps.finance.tasks.notifications.send_fee_reminders",
+        "schedule": crontab(hour=7, minute=0),
+    },
     "dispatch-cbt-import-outbox": {
         "task": "apps.cbt.tasks.imports.dispatch_pending_cbt_imports",
         "schedule": 30.0,
