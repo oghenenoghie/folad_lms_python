@@ -75,8 +75,6 @@ AUTHENTICATION_BACKENDS = ["apps.accounts.backends.TenantAwareModelBackend"]
 LOGIN_URL = "web:login"
 
 # --- Django Admin theme (django-unfold) ---
-from apps.core.admin_nav import NAVIGATION as UNFOLD_SIDEBAR_NAVIGATION  # noqa: E402
-
 UNFOLD = {
     "SITE_TITLE": "FOLAD KIDDIES SCHOOL",
     "SITE_HEADER": "FOLAD KIDDIES SCHOOL",
@@ -127,7 +125,9 @@ UNFOLD = {
     "SIDEBAR": {
         "show_all_applications": False,
         "show_search": True,
-        "navigation": UNFOLD_SIDEBAR_NAVIGATION,
+        # A path, not the list itself: the list holds lazy admin URLs, and Vercel's
+        # build reads every setting before those URLs can be resolved.
+        "navigation": "apps.core.admin_nav.get_navigation",
     },
     "COMMAND": {
         "search_models": True,
@@ -176,7 +176,9 @@ TEMPLATES = [
 ]
 
 WSGI_APPLICATION = "config.wsgi.application"
-ASGI_APPLICATION = "config.asgi.application"
+# ASGI_APPLICATION is deliberately not set. Nothing here uses it, and when it is
+# present Vercel serves the app through ASGI, where Django's persistent database
+# connections are not tied to one request. Row-level security depends on that.
 
 # DATABASE_URL (e.g. Neon) takes priority when set — production (Railway)
 # and any local dev that opts into Neon both go through this branch. With
@@ -198,11 +200,16 @@ ASGI_APPLICATION = "config.asgi.application"
 # out in your Railway variables; when both are set, DIRECT_DATABASE_URL wins.
 DATABASE_URL = env("DIRECT_DATABASE_URL", default=None) or env("DATABASE_URL", default=None)
 
+# Vercel scales by adding instances and pauses idle ones, so a kept-open connection
+# would hold a Neon slot or go stale. Opening one per request also starts every
+# request with the tenant settings cleared (see apps/tenancy/apps.py).
+DB_CONN_MAX_AGE = env.int("DB_CONN_MAX_AGE", default=0 if env("VERCEL", default="") else 60)
+
 if DATABASE_URL:
     DATABASES = {
         "default": dj_database_url.parse(
             DATABASE_URL,
-            conn_max_age=env.int("DB_CONN_MAX_AGE", default=60),
+            conn_max_age=DB_CONN_MAX_AGE,
             conn_health_checks=True,
             ssl_require=env.bool("DB_SSL_REQUIRE", default=True),
         )
@@ -216,7 +223,7 @@ else:
             "PASSWORD": env("POSTGRES_PASSWORD", default="sms_app"),
             "HOST": env("POSTGRES_HOST", default="localhost"),
             "PORT": env("POSTGRES_PORT", default="5432"),
-            "CONN_MAX_AGE": env.int("DB_CONN_MAX_AGE", default=60),
+            "CONN_MAX_AGE": DB_CONN_MAX_AGE,
         }
     }
 
