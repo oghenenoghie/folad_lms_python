@@ -605,3 +605,7 @@ NAVIGATION = [
         ],
     },
 ]
+
+
+def get_navigation(request):
+    return NAVIGATION
